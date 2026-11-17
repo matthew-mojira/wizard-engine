@@ -1341,6 +1341,25 @@ class X86_64InterpreterGen(ic: X86_64InterpreterCode, w: DataWriter) {
 			genJumpToDispatch();
 		}
 
+		// fast handlers: crash (because they need to be overwritten in the dispatch table)
+		for (op in Opcodes.fast_calls) {
+			if (op == InternalOpcode.FAST_CALL_N) continue;
+			bindHandlerInternal(op);
+		}
+		masm.emit_intentional_crash();
+
+		// FAST_CALL_N reads the `fast_target_code` fields and jumps to it
+		bindHandlerInternal(InternalOpcode.FAST_CALL_N); {
+			computeCurIpForTrap(-1);
+			genReadUleb32(r_tmp1);
+
+			asm.movq_r_m(r_tmp0, r_instance.plus(offsets.Instance_functions));
+			asm.movq_r_m(r_tmp0, r_tmp0.plusR(r_tmp1, offsets.REF_SIZE, offsets.Array_contents));
+			asm.movq_r_m(r_tmp0, r_tmp0.plus(offsets.WasmFunction_decl));
+			computePcFromCurIp();
+			asm.ijmp_m(r_tmp0.plus(offsets.FuncDecl_fast_target_code));
+		}
+
 		bindHandler(Opcode.CALL_INDIRECT); {
 			genCallIndirect(callFunction);
 		}
@@ -3637,6 +3656,16 @@ class X86_64InterpreterGen(ic: X86_64InterpreterCode, w: DataWriter) {
 				.ln();
 		}
 	}
+	def bindHandlerInternal(opcode: InternalOpcode) {
+		if (FastIntTuning.handlerAlignment > 1) w.align(FastIntTuning.handlerAlignment);
+		var pos = w.atEnd().pos;
+		patchDispatchTableInternal(opcode, pos);
+		if (Debug.interpreter) {
+			Trace.OUT.put1("\thandle_%s: ", opcode.name).pad(' ', 35)
+				.put1("break *0x%x", (ic.start + pos) - Pointer.NULL)
+				.ln();
+		}
+	}
 	def bindHandlerNoAlign(opcode: Opcode) {
 		patchDispatchTable(opcode, w.atEnd().pos);
 	}
@@ -4038,26 +4067,32 @@ class X86_64InterpreterGen(ic: X86_64InterpreterCode, w: DataWriter) {
 	}
 	// Patch the dispatch table for the given opcode to go to the given position.
 	def patchDispatchTable(opcode: Opcode, pos: int) {
-		if (opcode.prefix == 0) {
-			if (opcode.code > 255) {
+		patchDispatchTable0(opcode.prefix, opcode.code, pos);
+	}
+	def patchDispatchTableInternal(opcode: InternalOpcode, pos: int) {
+		patchDispatchTable0(0x00, opcode.code, pos);
+	}
+	def patchDispatchTable0(prefix: u8, code: u16, pos: int) {
+		if (prefix == 0) {
+			if (code > 255) {
 				fatal("prefix 0 opcode > 255");
 			}
 			var ref0 = dispatchTables[0].1;		// main dispatch table
-			writeDispatchEntry(ref0, opcode.code, pos);
+			writeDispatchEntry(ref0, code, pos);
 			w.atEnd();
 			return;
 		}
 		// find closest matching info
 		var refsndary: IcCodeRef;
 		var refleb: IcCodeRef;
-		if (opcode.code > 0x3FFF) {
+		if (code > 0x3FFF) {
 			fatal("opcode > 0x3FFF");
 		}
-		var lower = opcode.code & 0x7F;		// subpage number when appropriate
-		var upper = opcode.code >> 7;
+		var lower = code & 0x7F;		// subpage number when appropriate
+		var upper = code >> 7;
 		for (t in dispatchTables) {
-			var prefix = t.0;
-			if (prefix != opcode.prefix) continue;
+			var table_prefix = t.0;
+			if (table_prefix != prefix) continue;
 			refsndary = t.1;	// secondary table for this prefix
 			refleb = t.2;		// LEB table for this prefix
 			if (t.3 == lower) {
@@ -4078,17 +4113,17 @@ class X86_64InterpreterGen(ic: X86_64InterpreterCode, w: DataWriter) {
 		if (refsndary == null) {
 			fatal("no dispatch table found for prefix");
 		}
-		if (opcode.code > 255) {
+		if (code > 255) {
 			fatal("opcode > 255 but no matching subpage");
 		}
 		// here if prefix and not a subpage
-		if (opcode.code < 128) {
+		if (code < 128) {
 			// minimal encoding goes to secondary
 			// other encodings will redirect here
-			writeDispatchEntry(refsndary, opcode.code, pos);
+			writeDispatchEntry(refsndary, code, pos);
 		} else {
 			// all encodings go to LEB table
-			writeDispatchEntry(refleb, opcode.code, pos);
+			writeDispatchEntry(refleb, code, pos);
 		}
 		w.atEnd();
 		return;
