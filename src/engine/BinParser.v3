@@ -141,7 +141,7 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 		} else {
 			// if sections are allowed to repeat, then fast function assumption that
 			// indices are allocated before function is validated may be false
-			System.error("fast functions", "cannot allow repeat sections extension");
+			if (FastIntTuning.useFastFunctions) System.error("fast functions", "cannot allow repeat sections extension");
 		}
 		seen_sections[kind.code] = true;
 		seen_section = kind.tag;
