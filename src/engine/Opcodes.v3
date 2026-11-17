@@ -904,7 +904,6 @@ component Opcodes {
 			var c = opcode.code + 1u31;
 			if (c > largestPage) largestPage = c;
 		} else {
-
 			System.error("OpcodesInitError", Strings.format2("no page found for %s, prefix=%x", opcode.name, opcode.prefix));
 		}
 	}
