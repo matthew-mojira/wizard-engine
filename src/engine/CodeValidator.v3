@@ -46,11 +46,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 		codeptr.startAddr = startAddr;
 		return Metrics.validate_time_us.run(validateFunc0, f);
 	}
-	def validateFastFunc(f: FuncDecl, startAddr: u64) -> CodeValidatorResult {
-		codeptr.reset(f.orig_bytecode, 0, f.orig_bytecode.length);
-		codeptr.startAddr = startAddr;
-		return Metrics.validate_time_us.run(validateFunc0, f);
-	}
 	def validateInitExpr(expected: SigDecl, d: DataReader) -> CodeValidatorResult {
 		codeptr.reset(d.data, d.pos, d.limit);
 		codeptr.startAddr = d.startAddr;
@@ -451,6 +446,16 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					var func = parser.readFuncRef();
 					if (func == null) return;
 					checkSignature(func.sig);
+
+					// if the target is a fast handler, replace this call with the appropriate FAST_CALL instrunction
+					if (func.is_declared_fast) { // XXX should check FastIntTuning but that field being true implies this is
+						// minimal representation and assigned: replace directly with numbered FAST_CALL instr
+						if (func.fast_call_idx >= 0 && codeptr.pos - opcode_pos == 2) { 
+							codeptr.data[opcode_pos] = Opcodes.indexToFastCall(func.fast_call_idx).code;
+						} else {
+							codeptr.data[opcode_pos] = InternalOpcode.FAST_CALL_N.code;
+						}
+					}
 				}
 				CALL_INDIRECT => {
 					var sig = parser.readSigRef();
@@ -1400,7 +1405,21 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
  				}
 				INVALID => {
 					codeptr.at(opcode_pos);
-					err_atpc().InvalidOpcode(codeptr.read1(), codeptr.read_uleb32());
+					def op = codeptr.read1();
+					if (revalidating) {
+						def idx = Opcodes.fastCallIndexOf(op); // FIXME errors for a failure
+						// this is a fast call instruction, which is allowed under revalidation
+
+						// validate it as a CALL
+						def func = parser.readFuncRef();
+						if (func == null) return;
+						if (!func.is_declared_fast || (idx >= 0 && idx != func.fast_call_idx)) {
+							System.error("fast functions", "revalidating a FAST_CALL instruction but the function operand has been manipulated");
+						}
+						checkSignature(func.sig);
+					} else {
+						err_atpc().InvalidOpcode(op, codeptr.read_uleb32());
+					}
 				}
 				_ => {
 					if (opcode.sig != null) {
