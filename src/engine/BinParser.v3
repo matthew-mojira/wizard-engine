@@ -1,6 +1,8 @@
 // Copyright 2019 Ben L. Titzer. All rights reserved.
 // See LICENSE for details of Apache 2.0 license.
 
+var fast_calls = 0; // number of numbered FAST_CALL instructions allocated
+
 // Parses the binary format of WebAssembly and produces an in-memory module
 // representation. The parser uses a "push" model which allows the creator to
 // input segments of data into the parser incrementally, e.g. if streaming it
@@ -21,8 +23,6 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 	private var declared_func_count: u32;
 	private var func_body_cursor: int;
 	private var subtype_list: Vector<(u64, int)>;
-
-	private var fast_calls = 0; // number of numbered FAST_CALL instructions allocated
 
 	new() super(Module.new(filename)) {
 		fsm = BpFsm.new(extensions, limits, err, this);
