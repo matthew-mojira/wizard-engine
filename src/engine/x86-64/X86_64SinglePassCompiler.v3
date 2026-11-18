@@ -1180,6 +1180,43 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 	def getSpcInlinedFrameIp() -> long {
 		return long.view(INLINED_FRAME_STUB.start);
 	}
+	def emitFastPrologue() {
+		masm.emit_addw_r_i(INT.ip, 1); 	// increment ip
+		masm.emit_compute_pc(-2); 	// compute r_curpc
+		// FAST_CALL_N computes ip and curpc itself and enters here
+		// save the registers computed above to the frame
+		masm.emit_save_ivar(INT.ip);
+		masm.emit_save_ivar(INT.stp);
+		if (!FeatureDisable.stacktraces) masm.emit_save_ivar(INT.curpc);
+		allocIVars();
+	}
+	def emitFastDispatch() {
+		var opcode     = G(INT.tmp0);
+		var base       = G(INT.tmp1);
+		var r_ip       = G(INT.ip);
+		var r_dispatch = G(INT.dispatch);
+		var ptr        = r_ip.plus(0);
+		var ic         = X86_64PreGenStubs.getInterpreterCode();
+		var table      = if(FeatureDisable.globalProbes, IcCodeRef.new(ic.header.fastDispatchTableOffset));
+		var increment  = true;
+
+		if (ptr != null) asm.movbzx_r_m(opcode, ptr);
+		if (increment) asm.inc_r(r_ip);
+		match (FastIntTuning.dispatchEntrySize) {
+			4 => {
+				if (table == null) {
+					asm.movd_r_m(base, r_dispatch.plusR(opcode, 4, 0));
+				} else {
+					var addr = ic.start + table.offset;
+					asm.movd_r_m(base, X86_64Addr.new(null, opcode, 4, int.!(addr - Pointer.NULL)));
+				}
+				// if (dispatchJmpOffset < 0) dispatchJmpOffset = w.pos;
+				asm.ijmp_r(base);
+			}
+			_ => System.error("X86_64MacroAssembler",
+					Strings.format1("emit_int_dispatch called on unsupported dispatch entry size: %d", FastIntTuning.dispatchEntrySize));
+		}
+	}
 	def allocIVars() {
 		for (reg in X86_64MasmRegs.FAST_IVARS)
 			regAlloc.assign(reg, IVAR_SLOT);
@@ -1192,6 +1229,7 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 		for (reg in X86_64MasmRegs.FAST_IVARS) {
 			if (regAlloc.hasAssignment(reg, IVAR_SLOT)) continue;
 			allocFixed(ValueKind.REF, reg, u32.!(IVAR_SLOT));
+			// FIXME curpc restored without check of stacktrace option
 			if (reg != INT.dispatch) mmasm.emit_restore_ivar(reg);
 			else if (!FeatureDisable.globalProbes) mmasm.emit_load_dispatch_table_reg(reg);
 		}
@@ -1598,6 +1636,8 @@ def codePointer<P, R>(f: P -> R) -> Pointer {
 
 // Global functionality associated with the single-pass compiler for X86-64.
 component X86_64Spc {
+	// Byte length of the fast prologue code before the FAST_CALL_N entry point.
+	def FAST_ENTRY_OFFSET = 13;
 	// A handy chokepoint for entering JIT code from V3.
 	def invoke(wf: WasmFunction, sp: Pointer) -> Throwable {
 		return V3_SPC_ENTRY_FUNC.get()(wf, sp, wf.decl.target_code.spc_entry);

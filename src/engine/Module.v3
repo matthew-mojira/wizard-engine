@@ -185,7 +185,7 @@ class FuncDecl(sig_index: int) extends Decl {
 	var tierup_trigger: int = int.max;
 	var handlers = FuncHandlerInfo.new();
 
-	var fast_target_code: TargetCode;
+	var fast_target_code: TargetCode;  // addr for FAST_CALL_N only
 	var is_declared_fast: bool = false;
 	var fast_call_idx: int = -1;
 

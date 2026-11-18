@@ -80,7 +80,7 @@ component Target {
 				Trace.OUT.flush();
 			}
 		}
-		f.fast_target_code = TargetCode(addr);
+		f.fast_target_code = TargetCode(addr + X86_64Spc.FAST_ENTRY_OFFSET);
 		// X86_64Spc.fillHandlerStubAddrs(f);
 		patchFastCallDispatch(f, addr);
 		Debug.afterCompile(f, u64.view(addr - Pointer.NULL));

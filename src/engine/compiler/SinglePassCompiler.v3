@@ -347,36 +347,43 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		if (!cond) bailout(Strings.format3(msg, p1, p2, p3));
 	}
 	def emitPrologue() {
-		// Allocate stack frame
-		masm.emit_subw_r_i(regs.sp, frame.frameSize);
+		if (fast) {
+			emitFastPrologue();
+		} else {
+			// Allocate stack frame
+			masm.emit_subw_r_i(regs.sp, frame.frameSize);
 
-		// Spill VSP
-		emit_spill_vsp(regs.vsp); // XXX: track VSP-spilled state
-		// Spill wf: WasmFunction
-		masm.emit_mov_m_r(ValueKind.REF, frame.wasm_func_slot, regs.func_arg);
-		// Load wf.instance and spill
-		masm.emit_v3_WasmFunction_instance_r_r(regs.instance, regs.func_arg);
-		masm.emit_mov_m_r(ValueKind.REF, frame.instance_slot, regs.instance);
-		// Clear FrameAccessor
-		masm.emit_mov_m_l(frame.accessor_slot, 0); // XXX: value kind
-		// Clear inlined whamm instance
-		if (SpcTuning.inlineWhammProbes && SpcTuning.intrinsifyWhammProbe) {
-			masm.emit_mov_m_l(frame.inlined_instance_slot, 0);
+			// Spill VSP
+			emit_spill_vsp(regs.vsp); // XXX: track VSP-spilled state
+			// Spill wf: WasmFunction
+			masm.emit_mov_m_r(ValueKind.REF, frame.wasm_func_slot, regs.func_arg);
+			// Load wf.instance and spill
+			masm.emit_v3_WasmFunction_instance_r_r(regs.instance, regs.func_arg);
+			masm.emit_mov_m_r(ValueKind.REF, frame.instance_slot, regs.instance);
+			// Clear FrameAccessor
+			masm.emit_mov_m_l(frame.accessor_slot, 0); // XXX: value kind
+			// Clear inlined whamm instance
+			if (SpcTuning.inlineWhammProbes && SpcTuning.intrinsifyWhammProbe) {
+				masm.emit_mov_m_l(frame.inlined_instance_slot, 0);
+			}
 		}
 
 		// Compute VFP = VSP - sig.params.length * SLOT_SIZE
 		masm.emit_mov_r_r(ValueKind.REF, regs.vfp, regs.vsp); // XXX: use 3-addr adjustment of VFP
 		masm.emit_subw_r_i(regs.vfp, sig.params.length * masm.valuerep.slot_size);
-		// XXX: skip spilling of VFP
-		masm.emit_mov_m_r(ValueKind.REF, frame.vfp_slot, regs.vfp);
 
-		// Load instance.memories[0].start into MEM0_BASE and spill
-		if (module.memories.length > 0) {
-			// XXX: skip loading memory base if function doesn't access memory
-			masm.emit_v3_Instance_memories_r_r(regs.mem0_base, regs.instance);
-			masm.emit_v3_Array_elem_r_ri(ValueKind.REF, regs.mem0_base, regs.mem0_base, 0);
-			masm.emit_v3_Memory_start_r_r(regs.mem0_base, regs.mem0_base);
-			masm.emit_mov_m_r(ValueKind.REF, frame.mem0_base_slot, regs.mem0_base);
+		if (!fast) {
+			// XXX: skip spilling of VFP
+			masm.emit_mov_m_r(ValueKind.REF, frame.vfp_slot, regs.vfp);
+
+			// Load instance.memories[0].start into MEM0_BASE and spill
+			if (module.memories.length > 0) {
+				// XXX: skip loading memory base if function doesn't access memory
+				masm.emit_v3_Instance_memories_r_r(regs.mem0_base, regs.instance);
+				masm.emit_v3_Array_elem_r_ri(ValueKind.REF, regs.mem0_base, regs.mem0_base, 0);
+				masm.emit_v3_Memory_start_r_r(regs.mem0_base, regs.mem0_base);
+				masm.emit_mov_m_r(ValueKind.REF, frame.mem0_base_slot, regs.mem0_base);
+			}
 		}
 	}
 	def visitLocalDecl(count: u32, vtc: ValueTypeCode) {
@@ -2348,11 +2355,19 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 
 		// Compute VSP = VFP + state.sp
 		emit_compute_vsp(regs.vsp, state.sp);
-		// Return to caller
-		masm.emit_mov_r_i(regs.ret_throw, 0);
-		// Deallocate stack frame
-		masm.emit_addw_r_i(regs.sp, frame.frameSize);
-		masm.emit_ret();
+		if (!fast) {
+			// Return to caller
+			masm.emit_mov_r_i(regs.ret_throw, 0);
+			// Deallocate stack frame
+			masm.emit_addw_r_i(regs.sp, frame.frameSize);
+			masm.emit_ret();
+		} else {
+			// restore vfp
+			masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
+			// restore interpreter registers (but only if they were ever borrowed in this function)
+			restoreIVars();
+			emitFastDispatch();
+		}
 	}
 	def emitOsrEntry(osr_entry_label: MasmLabel, state: Array<SpcVal>) {
 		if (Trace.compiler) Trace.OUT.put1("  OSR (+%d)", osr_entry_label.create_pos).ln();
@@ -2387,6 +2402,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		return label;
 	}
 	def getSpcInlinedFrameIp() -> long;
+	// Emits the entry sequence for a function compiled in fast mode.
+	def emitFastPrologue();
+	// Emits a dispatch to the next bytecode at the end of a function compiled in fast mode.
+	def emitFastDispatch();
 	// Operations for tracking interpreter registers for fast handlers.
 	def allocIVars();
 	def evictIVars();
@@ -3202,14 +3221,13 @@ class SpcFrame {
 	new(func, module, local_base_sp, ctl_base_sp, num_locals, pc, ret_label) {}
 }
 
-class SpcState(regAlloc: RegAlloc, fast: bool) {
+class SpcState(regAlloc: RegAlloc, useIVars: bool) {
 	// Abstract state of the value stack (shared across frames)
 	var state = Array<SpcVal>.new(INITIAL_VALUE_STACK_SIZE);
 	var sp: u32;
 	var ctl_stack = ArrayStack<SpcControl>.new();
 	// Frame management (for inlining)
 	var frame_stack = ArrayStack<SpcFrame>.new();
-	def useIVars = fast;
 	// Reset the state for starting a new function.
 	def reset(sig: SigDecl, ret_label: MasmLabel) {
 		sp = 0;
