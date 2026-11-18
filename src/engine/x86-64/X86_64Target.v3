@@ -256,7 +256,7 @@ class X86_64ExecutionStrategy extends ExecutionStrategy {
 		// ensure entrypoint and lazy compile stubs are generated
 		X86_64PreGenStubs.gen();
 
-		var compiler = newCompiler(module.filename); // TODO new fast compiler way
+		var compiler = newFastCompiler(module.filename);
 		var w = compiler.w;
 
 		// generate code for all functions
@@ -552,7 +552,13 @@ class X86_64DynamicStrategy extends X86_64SpcStrategy {
 def newCompiler(filename: string) -> X86_64SinglePassCompiler {
 	var extensions = Extension.set.all; // TODO: all extensions enabled for compilation
 	var limits = Limits.new();
-	var compiler = X86_64SinglePassCompiler.new(extensions, limits, X86_64MasmRegs.CONFIG);
+	var compiler = X86_64SinglePassCompiler.new(extensions, limits, X86_64MasmRegs.CONFIG, false);
+	return compiler;
+}
+def newFastCompiler(filename: string) -> X86_64SinglePassCompiler {
+	var extensions = Extension.set.all; // TODO: all extensions enabled for compilation
+	var limits = Limits.new();
+	var compiler = X86_64SinglePassCompiler.new(extensions, limits, X86_64MasmRegs.CONFIG, true);
 	return compiler;
 }
 def MINIMUM_CODE_SIZE = PAGE_SIZE_i;

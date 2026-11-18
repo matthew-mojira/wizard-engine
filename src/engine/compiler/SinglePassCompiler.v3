@@ -81,7 +81,7 @@ def KIND_CONT = SpcConsts.KIND_CONT;
 def IVAR_SLOT = SpcConsts.IVAR_SLOT;
 
 // Compiles Wasm bytecode to machine code in a single pass via a MacroAssembler.
-class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAlloc, extensions: Extension.set, limits: Limits) extends BytecodeVisitor {
+class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAlloc, extensions: Extension.set, limits: Limits, fast: bool) extends BytecodeVisitor {
 	def instrTracer = if(Trace.compiler, InstrTracer.new());
 	def config = masm.regConfig;
 	def regs = xenv;
@@ -94,7 +94,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	var num_unrefs = 0;
 
 	// Abstract state of the value stack
-	def state = SpcState.new(regAlloc);
+	def state = SpcState.new(regAlloc, fast);
 	// Other state
 	def trap_labels = Vector<(TrapReason, MasmLabel, Array<SpcFrame>)>.new();
 
@@ -3202,14 +3202,14 @@ class SpcFrame {
 	new(func, module, local_base_sp, ctl_base_sp, num_locals, pc, ret_label) {}
 }
 
-class SpcState(regAlloc: RegAlloc) {
+class SpcState(regAlloc: RegAlloc, fast: bool) {
 	// Abstract state of the value stack (shared across frames)
 	var state = Array<SpcVal>.new(INITIAL_VALUE_STACK_SIZE);
 	var sp: u32;
 	var ctl_stack = ArrayStack<SpcControl>.new();
 	// Frame management (for inlining)
 	var frame_stack = ArrayStack<SpcFrame>.new();
-	def useIVars = false; // TODO replace with `fast` option when implemented in SPC
+	def useIVars = fast;
 	// Reset the state for starting a new function.
 	def reset(sig: SigDecl, ret_label: MasmLabel) {
 		sp = 0;

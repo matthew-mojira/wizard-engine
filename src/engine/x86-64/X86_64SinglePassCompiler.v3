@@ -31,8 +31,10 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 	def mmasm = X86_64MacroAssembler.new(w, X86_64MasmRegs.CONFIG);
 	def asm = mmasm.asm;
 
-	new(extensions: Extension.set, limits: Limits, config: RegConfig)
-		super(X86_64MasmRegs.SPC_EXEC_ENV, mmasm, X86_64MasmRegs.SPC_ALLOC.copy(), extensions, limits) {
+	new(extensions: Extension.set, limits: Limits, config: RegConfig, fast: bool)
+		super(X86_64MasmRegs.SPC_EXEC_ENV, mmasm, 
+				if(fast, X86_64MasmRegs.FAST_INT_ALLOC.copy(), X86_64MasmRegs.SPC_ALLOC.copy()),
+				extensions, limits, fast) {
 		mmasm.trap_stubs = TRAPS_STUB;
 	}
 	private def visitCompareI(asm: X86_64Assembler, cond: X86_64Cond) -> bool {
