@@ -171,6 +171,11 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 
 		// Push initial frame for top-level function
 		state.frame_stack.clear();
+		if (fast) {
+			// in fast mode, push an SpcFrame which indicates the calling interpreter
+			def interp_frame = SpcFrame.new(null, module, 0, 0, 0, -1, null);
+			pushSpcFrame(interp_frame);
+		}
 		var initial_frame = SpcFrame.new(func, module, 0, 0, func.num_slots(), 0, masm.newLabel(func.cur_bytecode.length));
 		pushSpcFrame(initial_frame);
 
@@ -2223,7 +2228,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			masm.emit_call_runtime_op(op);
 		};
 		// Reconstruct stack frames across runtime calls that might (Wasm-level) trap.
- 		if (canTrap) withReconstructedInlinedFrames(emit); else emit();
+ 		if (canTrap || fast) withReconstructedInlinedFrames(emit); else emit();
 		emitPopStackRsp();
 		dropN(args);
 		for (t in results) state.push(typeToKindFlags(t) | TAG_STORED | IS_STORED, NO_REG, 0);
@@ -2351,7 +2356,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			}
 		}
 
-		if (isInlined()) return;
+		// don't emit return if we are in an inlined function
+		if (ctl_base_sp != 0) return;
 
 		// Compute VSP = VFP + state.sp
 		emit_compute_vsp(regs.vsp, state.sp);
@@ -2392,6 +2398,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def emitTrapReturn(label: MasmLabel, reason: TrapReason) {
 		if (label != null) masm.bindLabel(label);
 		masm.emit_mov_r_trap(regs.ret_throw, reason);
+		// FIXME support fast mode, though this is never called
 		masm.emit_addw_r_i(regs.sp, frame.frameSize);
 		masm.emit_ret();
 	}
@@ -2402,6 +2409,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		return label;
 	}
 	def getSpcInlinedFrameIp() -> long;
+	def getInterpreterFrameIp() -> long;
 	// Emits the entry sequence for a function compiled in fast mode.
 	def emitFastPrologue();
 	// Emits a dispatch to the next bytecode at the end of a function compiled in fast mode.
@@ -2415,20 +2423,30 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		unrefRegs();
 		Metrics.spc_static_reconst.val++;
 		masm.emit_inc_metric(Metrics.spc_dynamic_reconst);
-		def real_frame = frames[0];
-		masm.emit_mov_m_i(xenv.pc_slot, real_frame.pc);
-		def outer_module = real_frame.module;
+		def outer_module = frames[0].module;
+		def vfp_reg = allocTmp(ValueKind.REF);
+		var inst_reg: Reg;
+		var mem_reg: Reg;
+		if (fast) {
+			masm.emit_mov_r_r(ValueKind.REF, vfp_reg, regs.vfp);
 
-		// load instance
-		var inst_reg = allocTmp(ValueKind.REF);
-		masm.emit_mov_r_m(ValueKind.REF, inst_reg, frame.instance_slot);
-		var mem_reg = allocTmp(ValueKind.REF);
-		masm.emit_mov_r_m(ValueKind.REF, mem_reg, frame.mem0_base_slot);
+			inst_reg = regs.instance;  // |\ use regs from interpreter
+			mem_reg  = regs.mem0_base; // |/
+		} else {
+			def real_frame = frames[0];
+			masm.emit_mov_m_i(xenv.pc_slot, real_frame.pc);
+
+			masm.emit_mov_r_m(ValueKind.REF, vfp_reg, frame.vfp_slot);
+
+			// load instance
+			inst_reg = allocTmp(ValueKind.REF);
+			masm.emit_mov_r_m(ValueKind.REF, inst_reg, frame.instance_slot);
+			mem_reg  = allocTmp(ValueKind.REF);
+			masm.emit_mov_r_m(ValueKind.REF, mem_reg, frame.mem0_base_slot);
+		}
 		// Load instance.functions
 		def func_reg = allocTmp(ValueKind.REF);
 		masm.emit_v3_Instance_functions_r_r(func_reg, inst_reg);
-		def vfp_reg = allocTmp(ValueKind.REF);
-		masm.emit_mov_r_m(ValueKind.REF, vfp_reg, frame.vfp_slot);
 		var prev_base_sp = int.view(frames[0].local_base_sp);
 		var wasm_func_reg = allocTmp(ValueKind.REF);
 
@@ -2452,7 +2470,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			def cur_base_sp = int.view(frame_info.local_base_sp);
 			def delta = (cur_base_sp - prev_base_sp) * masm.valuerep.slot_size;
 			def func_reg = if(frame_info.module == outer_module, func_reg, whamm_func_reg);
-			emitReconstructStackFrame(frame_info, frames.length - i - 1, delta,
+			def return_addr = if(fast && i == 1, getInterpreterFrameIp(), getSpcInlinedFrameIp() + 1);
+			emitReconstructStackFrame(frame_info, frames.length - i - 1, delta, return_addr,
 					wasm_func_reg, func_reg, inst_reg, mem_reg, vfp_reg, inl_inst_reg, inl_mem0_reg);
 			prev_base_sp = cur_base_sp;
 		}
@@ -2460,11 +2479,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		unrefRegs();
 		return total_space;
 	}
-	def emitReconstructStackFrame(spcFrame: SpcFrame, offset: int, vfp_delta: int,
+	def emitReconstructStackFrame(spcFrame: SpcFrame, offset: int, vfp_delta: int, return_addr: long,
 			wasm_func_reg: Reg, func_reg: Reg, inst_reg: Reg, mem_reg: Reg, vfp_reg: Reg, inl_inst_reg: Reg, inl_mem0_reg: Reg) {
-		// Use inlined frame stub IP as return address for all reconstructed frames
-		def return_addr = getSpcInlinedFrameIp() + 1;
-
 		def frame_offset = offset * (frame.frameSize + 8);
 		// Write inlined frame stub IP as return address
 		def retaddr_slot = MasmAddr(regs.sp, frame_offset + frame.frameSize);
@@ -2515,8 +2531,11 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			def space = emitReconstructStackFrames(snapshotFrames());
 			emit();
 			if (space > 0) {
+				// reload VFP from the deepest inlined frame
+				if (fast) masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot.plus(space - frame.frameSize - 8));
 				masm.emit_addw_r_i(regs.sp, space);
-				masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
+				// if not fast, just get it from the slot
+				if (!fast) masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
 			}
 		} else {
 			emit();
@@ -2635,8 +2654,14 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		masm.emit_mov_m_r(ValueKind.REF, frame.vsp_slot, reg);
 	}
 	def emit_reload_regs() {
-		// XXX: recompute VFP from VSP - #slots?
-		masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
+		if (fast) {
+			emit_load_instance(regs.instance);
+			// assume outcall has clobbered the IVar registers
+			evictIVars(); 
+		} else {
+			// XXX: recompute VFP from VSP - #slots?
+			masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
+		}
 		if (module.memories.length > 0) {
 			if (whamm_config.is_inlined) {
 				masm.emit_mov_r_m(ValueKind.REF, regs.mem0_base, frame.inlined_mem0_base_slot);
@@ -2984,10 +3009,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		}
 		state.frame_stack.push(frame);
 		// Update cached copies from new top frame
-		it.reset(frame.func).at(frame.pc, -1);
+		if (frame.func != null) it.reset(frame.func).at(frame.pc, -1); // null = fast interpreter
 		module = frame.module;
 		func = frame.func;
-		sig = func.sig;
+		sig = if(func != null, func.sig);
 		num_locals = frame.num_locals;
 		local_base_sp = frame.local_base_sp;
 		ctl_base_sp = frame.ctl_base_sp;
@@ -3014,7 +3039,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		return state.frame_stack.top > 1;
 	}
 	def inlineDepth() -> int {
-		return state.frame_stack.top - 1;
+		return state.frame_stack.top - if(fast, 2, 1);
 	}
 	def snapshotFrames() -> Array<SpcFrame> {
 		var frames = Array<SpcFrame>.new(state.frame_stack.top);

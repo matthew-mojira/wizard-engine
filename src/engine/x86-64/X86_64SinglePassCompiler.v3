@@ -1180,6 +1180,9 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 	def getSpcInlinedFrameIp() -> long {
 		return long.view(INLINED_FRAME_STUB.start);
 	}
+	def getInterpreterFrameIp() -> long {
+		return X86_64PreGenStubs.getSpcIntEntry() - Pointer.NULL;
+	}
 	def emitFastPrologue() {
 		masm.emit_addw_r_i(INT.ip, 1); 	// increment ip
 		masm.emit_compute_pc(-2); 	// compute r_curpc
@@ -1294,7 +1297,9 @@ class X86_64SpcModuleCode extends X86_64SpcCode {
 	var sourcePcs: Vector<(int, List<FuncLoc>)>;
 	var embeddedRefOffsets: Vector<int>;
 
-	new(mapping) super("spc-module", mapping.range.start, mapping.range.end) {
+	def fast: bool;
+
+	new(mapping, fast) super("spc-module", mapping.range.start, mapping.range.end) {
 		RiGc.registerScanner(this, X86_64SpcModuleCode.scan);
 	}
 
@@ -1357,11 +1362,20 @@ class X86_64SpcModuleCode extends X86_64SpcCode {
 			var h = NativeFrameHandle.Spc(p_rsp);
 			if (inline_ctx == null) {
 				h.set_curpc(-1);
-			} else if (inline_ctx.tail == null) {
-				h.set_curpc(inline_ctx.head.pc);
 			} else {
-				p_rsp = reconstructInlinedFramesForTrap(p_rsp, inline_ctx);
-				(ucontext + ucontext_rsp_offset).store<Pointer>(p_rsp);
+				if (fast) {
+					// add interpreter frame to the list of frames
+					def frame_wf = (p_rsp + NativeInterpreterFrame.wasm_func.offset).load<WasmFunction>();
+					def frame_pc = X86_64Interpreter.computePCFromFrame(p_rsp);
+					inline_ctx = Lists.fromArray(Arrays.append(FuncLoc(frame_wf.decl.func_index, frame_pc), Lists.toArray(inline_ctx)));
+				}
+				// Check on the size of the inline context
+				if (inline_ctx.tail == null) {
+					h.set_curpc(inline_ctx.head.pc);
+				} else {
+					p_rsp = reconstructInlinedFramesForTrap(p_rsp, inline_ctx);
+					(ucontext + ucontext_rsp_offset).store<Pointer>(p_rsp);
+				}
 			}
 		}
 
@@ -1387,7 +1401,7 @@ class X86_64SpcModuleCode extends X86_64SpcCode {
 			var pc  = inlined[i].pc;
 
 			r_rsp += -8;
-			r_rsp.store<Pointer>(INLINED_FRAME_STUB.start + 1);
+			r_rsp.store<Pointer>(INLINED_FRAME_STUB.start + 1);  // XXX interpreter SPC entry in fast mode?
 
 			r_rsp += -NativeInterpreterFrame.size;  // move rsp?
 			var h = NativeFrameHandle.Spc(r_rsp);
