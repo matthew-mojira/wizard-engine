@@ -1,3 +1,4 @@
+;; A br_table with three labels and a default, where every target returns, called with each index and one index past the end.
 (module
   (func $demo (export "demo") (param $x i32)
     (block $L3

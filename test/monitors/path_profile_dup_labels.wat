@@ -1,3 +1,4 @@
+;; A br_table that lists the same label more than once, which gives one path for each distinct target.
 (module
   (func $f (export "f") (param $x i32)
     (block $L1

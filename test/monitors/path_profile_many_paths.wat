@@ -1,4 +1,4 @@
-;; 32 paths from five if/else in a row, each taken once, so the numbering must be compact and unique.
+;; Five if/else in a row, which give 32 paths, each taken once.
 (module
   (func $five32 (export "five32") (param $m i32) (result i32)
     (local $r i32)

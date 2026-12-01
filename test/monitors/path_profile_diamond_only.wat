@@ -1,3 +1,4 @@
+;; A single if/else that gives two paths, each taken once.
 (module
   (func $diamond (export "diamond") (param $x i32) (result i32)
     (if (result i32) (local.get $x)

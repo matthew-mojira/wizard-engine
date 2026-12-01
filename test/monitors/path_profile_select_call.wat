@@ -1,4 +1,4 @@
-;; `select`, which is not a branch and so stays one path, and a br_if on a call's result.
+;; A `select`, which does not branch and gives one path, and a br_if on the result of a call.
 (module
   (func $pick (export "pick") (param $c i32) (param $a i32) (param $b i32) (result i32)
     (select (local.get $a) (local.get $b) (local.get $c)))

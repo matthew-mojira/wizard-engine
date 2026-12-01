@@ -1,21 +1,17 @@
-// Copyright 2026 Wizard authors. All rights reserved.
-// See LICENSE for details of Apache 2.0 license.
-
-// Computes the Ball-Larus path numbering of one function and the instrumentation each edge applies to the
-// path register {r} and the counts, for the path-profile monitor.
-// Section and figure numbers refer to "Efficient Path Profiling" (Ball and Larus, MICRO 1996).
-def MAX_PATHS = 1 << 16; // more paths than this are not worth a counter each
 component PathProfiling {
-	def PROFILE_BACKEDGES = false; // true profiles functions with loops (Section 4); false rejects them
+	def PROFILE_BACKEDGES = false; // (Section 4) whether to profile functions with loops
+	def MAX_PATHS = 1 << 16;
 }
+
+// Computes the Ball-Larus path numbering of one function and the instrumentation to be placed on each edge.
 class PathProfile(func: FuncDecl) {
-	def var success: bool = true;// false if the function can be profiled
+	def var success: bool = true;
 	def var numPaths: int;       // the paths are numbered 0 .. numPaths - 1
 	def var entry: PathProfilingBlock;
 	def var exit: PathProfilingBlock;
-	def var selfLoops: Array<PathProfilingBlock>; // blocks that branch to themselves; block i counts at numPaths + i
+	def var selfLoops: Array<PathProfilingBlock>;
 	private def tree = Vector<PathProfilingEdge>.new(); // the spanning tree's edges
-	private var base: int; // the id of the CFG's first block; {CfgBuilder} numbers the rest consecutively
+	private var base: int; // id of first block of CFG
 	private def bi = BytecodeIterator.new().reset(func);
 	private var hasBackedge: bool; // set by convert, to reject the function when !PROFILE_BACKEDGES
 
@@ -44,9 +40,8 @@ class PathProfile(func: FuncDecl) {
 		// ENTRY and EXIT are vertices of their own, which no instruction belongs to
 		entry = PathProfilingBlock.new(CfgBlock.new(-1));
 
-		// nodes = set of converted nodes (for caching in the conversion process)
 		base = cfg.id;
-		def nodes = Array<PathProfilingBlock>.new(entry.id - base);
+		def nodes = Array<PathProfilingBlock>.new(entry.id - base);  // set of converted nodes (for caching in the conversion process)
 		def body = convert(cfg, nodes);
 		if (!PathProfiling.PROFILE_BACKEDGES && hasBackedge) {
 			if (Trace.compiler) Trace.OUT.put1("path profile: func #%d not profiled, has backedges", func.func_index).ln();
@@ -62,7 +57,7 @@ class PathProfile(func: FuncDecl) {
 		// (Section 4) general CFG to DAG, by dummy edges around each backedge
 		if (PathProfiling.PROFILE_BACKEDGES) addDummies();
 
-		// (Section 3.2) assign values to edges to make sums across all paths unique
+		// (Section 3.2) assign values to edges so every path sum is unique
 
 		// Figure 5. Algorithm for assigning values to edges in a Dag.
 		if (!assignVals()) {
@@ -76,10 +71,10 @@ class PathProfile(func: FuncDecl) {
 
 		// any spanning tree of the CFG, since there are no edge weights to maximize
 		def chords = spanningTree();
-		// Determine Increment(e) for each chord in the spanning tree (Ball Fig. 4)
+		// (Ball Fig. 4) Determine Increment(e) for each chord in the spanning tree
 		computeIncrements(chords);
 
-		// (Section 3.4) Figure 8. label where the instrumentation should go on the edges
+		// (Section 3.4) Figure 8. assign instrumentation to the edges
 		assignInstrumentation(chords);
 	}
 	// Converts {b} and every block it reaches, recording each node in {nodes} so that a block is
@@ -88,7 +83,8 @@ class PathProfile(func: FuncDecl) {
 		// skip empty blocks
 		while (cfg_block.last_instr_pc < 0) 
 			cfg_block = cfg_block.outgoing.head.target;
-		// check if block to convert has already been done (cached)
+
+		// check if block to convert has already been done
 		def index = cfg_block.id - base;
 		if (nodes[index] != null) return nodes[index];
 
@@ -147,14 +143,13 @@ class PathProfile(func: FuncDecl) {
 			}
 		}, null, null);
 	}
-	// Val(e) / NumPaths(v) assignment (Ball-Larus). Algorithm for assigning values to edges in a DAG, Fig. 5
-	// Assigning integer values to edges such that no two paths compute the same path sum: Section 3.2
+	// (Fig. 5) Val(e) / NumPaths(v) assignment. Algorithm for assigning values to edges in a DAG.
+	// (Section 3.2) Assigning integer values to edges such that no two paths have the same path sum.
 	private def assignVals() -> bool {
 		// get reverse topological order of the DAG
 		def order = entry.reverseTopo();
 
-		// if v is a leaf vertex: NumPaths(v) = 1. EXIT is the only leaf; a block ending in a trap has
-		// no successors either, but no path through it completes, so it keeps 0
+		// if v is a leaf vertex: NumPaths(v) = 1
 		exit.numPaths = 1;
 		// for each vertex v in reverse topological order
 		for (i < order.length) {
@@ -162,14 +157,14 @@ class PathProfile(func: FuncDecl) {
 			// for each edge e = v -> w
 			for (j < v.outgoing.length) {
 				def e = v.outgoing[j];
-				// SKIP (but do not remove) backedges (Section 4)
+				// (Section 4) SKIP (but do not remove) backedges
 				if (e.isBackedge) continue;
 
 				// br_table may have multiple branches to the same offset, thus we have two
 				// identical edges (i.e. two edges e1 = v1 -> w1 and e2 = v2 -> w2 where
 				// v1 = v2 and w1 = w2). Here, we don't combine the edges, as that makes
 				// assigning probes based on `br_table`'s actual offset harder to do later.
-				// Instead, we make sure that the Value assignment to each edge is idential
+				// Instead, we make sure that the Value assignment to each edge is identical
 				// when the edge is the same
 
 				// check for duplicate edges from the previously iterated edges which have been previously assigned
@@ -191,7 +186,7 @@ class PathProfile(func: FuncDecl) {
 				e.val = v.numPaths;
 				v.numPaths += e.target.numPaths;
 			}
-			if (v.numPaths > MAX_PATHS) {
+			if (v.numPaths > PathProfiling.MAX_PATHS) {
 				if (Trace.compiler) Trace.OUT.put1("path profile: func #%d not profiled, more paths than the counter limit", func.func_index).ln();
 				return false;
 			}
@@ -202,19 +197,17 @@ class PathProfile(func: FuncDecl) {
 		}
 		return true;
 	}
-	// (Section 3.3) a spanning tree of the CFG, seeded with EXIT->ENTRY; the chords left over are the
-	// edges to instrument. With no edge weights any spanning tree will do, so a DFS from ENTRY builds one.
+	// (Section 3.3) Builds a spanning tree of the CFG, returning list of chords to instrument.
 	private def spanningTree() -> Vector<PathProfilingEdge> {
 		def chords = Vector<PathProfilingEdge>.new();
-		// Seed T with EXIT->ENTRY so it never becomes a chord. Detached from both edge lists, since it
-		// belongs to the spanning tree rather than the CFG.
+		// Place EXIT->ENTRY edge into tree so it never becomes a chord.
 		tree.put(PathProfilingEdge.new(exit, entry));
 		// EXIT is reached through the seed, so no other edge joins it to the tree
 		exit.mark = 1;
 		entry.dfs(null, fun (e: PathProfilingEdge) {
-			// skip backedges to convert CFG to DAG (Section 4)
+			// (Section 4) skip backedges to convert CFG to DAG
 			if (e.isBackedge) return;
-			// an edge into a block the tree has not reached yet joins the tree; the DFS enters it next
+			// if target of edge is unvisited, put it into the tree or mark it as a chord
 			if (e.target.mark == 0) {
 				tree.put(e);
 			} else {
@@ -224,8 +217,7 @@ class PathProfile(func: FuncDecl) {
 		}, null);
 		return chords;
 	}
-	// Algorithm for determining Increment(e) for each chord e using a DFS of spanning tree T of
-	// graph G, Fig. 4 (increment loop, DFS, and Dir below are all part of this same algorithm).
+	// (Fig. 4) Algorithm for determining Increment(e) for each chord e using a DFS of spanning tree T of graph G.
 	private def computeIncrements(chords: Vector<PathProfilingEdge>) {
 		// for each e in E - T do Increment(e) := 0, which is a new edge's default
 		// DFS(0, ENTRY, NULL)
@@ -234,9 +226,8 @@ class PathProfile(func: FuncDecl) {
 		// Increment(e) := Increment(e) + Events(e)
 		for (i < chords.length) chords[i].increment += chords[i].val;
 	}
-	// Walks the spanning tree from {v}, reached along {e} with {events}, adding Dir(e, f) * events
+	// (Fig. 4) Walks the spanning tree from {v}, reached along {e} with {events}, adding Dir(e, f) * events
 	// to the increment of each chord f at {v}.
-	// DFS procedure, Fig. 4
 	private def walk(events: int, v: PathProfilingBlock, e: PathProfilingEdge, chords: Vector<PathProfilingEdge>) {
 		// for each f in T:
 		for (i < tree.length) {
@@ -259,7 +250,7 @@ class PathProfile(func: FuncDecl) {
 			if (v == f.source || v == f.target) f.increment += dir(e, f) * events;
 		}
 	}
-	// Dir function, Fig. 4: 1 if e and f point the same direction (or e is NULL), else -1
+	// (Fig. 4) Dir function: 1 if e and f point the same direction (or e is NULL), else -1
 	private def dir(e: PathProfilingEdge, f: PathProfilingEdge) -> int {
 		// precondition: e and f share a common endpoint
 		if (e == null) return 1;
@@ -277,7 +268,7 @@ class PathProfile(func: FuncDecl) {
 			// for each edge e = v -> w
 			for (i < v.outgoing.length) {
 				def e = v.outgoing[i];
-				// skip backedges to convert CFG to DAG (Section 4)
+				// (Section 4) skip backedges to convert CFG to DAG
 				if (e.isBackedge || e.isDummy) continue;
 				// if e is a chord edge
 				// instrument(e, 'r=Inc(e)')
@@ -296,7 +287,7 @@ class PathProfile(func: FuncDecl) {
 			// for each edge e = v -> w
 			for (i < w.incoming.length) {
 				def e = w.incoming[i];
-				// skip backedges to convert CFG to DAG (Section 4)
+				// (Section 4) skip backedges to convert CFG to DAG
 				if (e.isBackedge || e.isDummy) continue;
 				// if e is a chord edge
 				if (e.isChord) {
@@ -329,6 +320,7 @@ class PathProfile(func: FuncDecl) {
 				e.instrumentation = PathProfilingInstrumentation.AddReg(e.increment);
 		}
 
+		// TODO review this further
 		// (Section 4) instrument each backedge with [count[r]++; r=0], combining in the increments of its
 		// two dummy edges. (Section 4.1) a self-loop instead counts its iterations, past the path counts.
 		def loops = Vector<PathProfilingBlock>.new();
@@ -355,8 +347,6 @@ class PathProfile(func: FuncDecl) {
 		}
 		selfLoops = loops.extract();
 	}
-	// Prints the route of path {k} as the start pc of each block, with ".." where a dummy edge
-	// enters or leaves a loop (Section 3.2).
 	def renderPath(k: int, out: TraceBuilder) {
 		var v = entry;
 		var dummy = false;
@@ -380,10 +370,9 @@ class PathProfile(func: FuncDecl) {
 	}
 }
 
-// runtime instrumentation an edge can carry, executed against the per-activation register {r} and the
-// path-count histogram {counts} of the activation's call site
+// all the kinds of runtime instrumentation assigned to an edge
 type PathProfilingInstrumentation {
-	case None;                       // no instrumentation placed on this edge (the default)
+	case None;                       // no instrumentation
 	case InitReg(value: int);        // r = value
 	case AddReg(value: int);         // r += value
 	case IncCount(index: int);       // counts[index]++ (optimization)
@@ -391,8 +380,7 @@ type PathProfilingInstrumentation {
 	case IncCountAndInitReg(offset: int, init: int); // counts[r + offset]++ ; r = init (needed for backedges)
 }
 
-// the CFG nodes this monitor analyses, carrying its own Ball-Larus state
-// Wraps one block of the function's CFG, keeping its id and bytecode range [bind_pos ... end).
+// CFG nodes analyzed by the monitor that contains Ball-Larus state wrapping around a CfgBlock
 class PathProfilingBlock(cfg_block: CfgBlock) {
 	// from CfgBlock
 	def id = cfg_block.id;
@@ -446,10 +434,10 @@ class PathProfilingBlock(cfg_block: CfgBlock) {
 }
 class PathProfilingEdge(source: PathProfilingBlock, target: PathProfilingBlock) {
 	var isBackedge: bool; // branches to an enclosing loop label
-	var val: int;      // Val(e), the weight assigned by Fig. 5; also Events(e) in Fig. 4
-	var isDummy: bool; // added by Section 4 step 1; carries a Val but no instruction
-	var increment: int;  // Increment(e), for chords only (Section 3.3)
-	var isChord: bool; // in E - T rather than T, assigned by spanningTree
+	var val: int;         // Val(e)
+	var isDummy: bool;    // (Section 4) dummy edge: assigned a Val but has no instruction to instrument
+	var increment: int;   // Increment(e), for chords only (Section 3.3)
+	var isChord: bool;    // in E - T rather than T, assigned by spanningTree
 	// instrumentation for this edge
 	var instrumentation: PathProfilingInstrumentation;
 }

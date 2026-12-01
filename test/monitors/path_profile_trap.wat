@@ -1,3 +1,4 @@
+;; An if whose then arm traps, which leaves one path that completes.
 (module
   (func $f (export "f") (param $x i32) (result i32)
     (if (local.get $x) (then (unreachable)))
