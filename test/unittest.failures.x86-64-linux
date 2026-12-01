@@ -7,3 +7,4 @@ lazy:call_indirect_subtype
 lazy:rcall_indirect
 jit:frame_var_legacy_catch
 lazy:frame_var_legacy_catch
+lazy:end_probe_local
