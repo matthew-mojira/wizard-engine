@@ -14,7 +14,13 @@ def X_ = TestTiers.addTests([
 	("frame_var_zero", test_frame_var_zero),
 	("frame_var_write", test_frame_var_write),
 	("inlined_frame_var_write", test_inlined_frame_var_write),
-	("frame_var_merge", test_frame_var_merge)
+	("frame_var_merge", test_frame_var_merge),
+	("end_probe_local", test_end_probe_local),
+	("end_probe_branches", test_end_probe_branches),
+	("end_probe_unreachable", test_end_probe_unreachable),
+	("end_probe_inlined", test_end_probe_inlined),
+	("end_probe_handler", test_end_probe_handler),
+	("end_probe_suspend", test_end_probe_suspend)
 ]);
 
 def test_force_gc_callback(args: Range<Value>) -> HostResult {
@@ -225,6 +231,15 @@ private class FrameVarReader(num: int) extends Probe {
 	}
 }
 
+// Records local {index} each time the probe fires.
+class LocalGetter(index: int) extends Probe {
+	var got: Value;
+	def fire(loc: DynamicLoc) -> ProbeAction {
+		got = loc.frame.getFrameAccessor().getLocal(index);
+		return ProbeAction.Continue;
+	}
+}
+
 // A legacy catch keeps the caught exception in the frame variable the validator gives it.
 def test_frame_var_legacy_catch(i: ExeTester) {
 	i.extensions |= Extension.LEGACY_EH;
@@ -282,6 +297,18 @@ private class FrameVarCounter extends Probe {
 		def accessor = dynamicLoc.frame.getFrameAccessor();
 		if (Values.unbox_i(accessor.getFrameVar(0)) != fires) wrong = true;
 		accessor.getWriter().setFrameVar(0, Values.box_i(++fires));
+		return ProbeAction.Continue;
+	}
+}
+
+// Records local {index} and then writes {value} to it each time the probe fires.
+class LocalSwapper(index: int, value: Value) extends Probe {
+	var got: Value;
+	def fire(loc: DynamicLoc) -> ProbeAction {
+		def accessor = loc.frame.getFrameAccessor();
+		got = accessor.getLocal(index);
+		def writer = accessor.getWriter();
+		writer.setLocal(index, value);
 		return ProbeAction.Continue;
 	}
 }
@@ -393,4 +420,136 @@ private class FrameVarChecker extends Probe {
 		fires++;
 		return ProbeAction.Continue;
 	}
+}
+
+// Puts a {LocalGetter} for local 0 on the function's final end.
+def endProbe(i: ExeTester) -> LocalGetter {
+	def probe = LocalGetter.new(0);
+	Instrumentation.insertLocalProbe(i.module, i.func.func_index, i.func.cur_bytecode.length - 1, probe);
+	return probe;
+}
+
+// Asserts that the value a probe recorded is {expected}.
+def assertGot(i: ExeTester, got: Value, expected: i32) {
+	def boxed = Values.box_i(expected);
+	i.t.assert_eq(boxed, got);
+}
+
+// Runs the function and asserts that its first result is {expected}.
+def assertFirstResult(i: ExeTester, expected: Value) {
+	def result = i.run(Values.NONE).1;
+	match (result) {
+		Value(vals) => i.t.assert_eq(expected, vals[0]);
+		_ => i.t.fail("expected the suspended values");
+	}
+}
+
+// Imports a tag with one i32 parameter.
+def addTag(i: ExeTester) -> TagDecl {
+	def tag_sig = i.newSig(SigCache.arr_i, SigCache.arr_v);
+	def tag_decl = TagDecl.new(tag_sig.heaptype_index);
+	i.module.addImport("", "t", tag_decl);
+	def tag = Tag.new(tag_sig, tag_decl);
+	def imports: Array<Exportable> = [tag];
+	i.imports = imports;
+	return tag_decl;
+}
+
+// Tests a probe on the final end that is inserted after the first call and reads and then writes local 0.
+// The probe records the argument, and the write leaves the result unchanged.
+def test_end_probe_local(i: ExeTester) {
+	i.sig(SigCache.i_i).code([u8.!(Opcode.I32_CONST.code), 9]);
+	i.args_i(4).assert2_i(9);
+	def value = Values.box_i(42);
+	def probe = LocalSwapper.new(0, value);
+	Instrumentation.insertLocalProbe(i.module, i.func.func_index, i.func.cur_bytecode.length - 1, probe);
+	i.args_i(5).assert2_i(9);
+	assertGot(i, probe.got, 5);
+}
+
+// Tests a probe on the final end when br_if jumps to the function's label and when the body falls through to it.
+def test_end_probe_branches(i: ExeTester) {
+	i.sig(SigCache.i_i).codev([
+		u8.!(Opcode.I32_CONST.code), 9,
+		u8.!(Opcode.LOCAL_GET.code), 0,
+		u8.!(Opcode.BR_IF.code), 0]);
+	def probe = endProbe(i);
+	for (arg < 2) {
+		i.args_i(arg).assert2_i(9);
+		assertGot(i, probe.got, arg);
+	}
+}
+
+// Tests that a probe on the final end doesn't fire when the function returns early or traps before that end.
+def test_end_probe_unreachable(i: ExeTester) {
+	i.sig(SigCache.i_i).codev([
+		u8.!(Opcode.LOCAL_GET.code), 0, u8.!(Opcode.IF.code), BpTypeCode.EmptyBlock.code,
+		u8.!(Opcode.I32_CONST.code), 9, u8.!(Opcode.RETURN.code), u8.!(Opcode.END.code),
+		u8.!(Opcode.UNREACHABLE.code)]);
+	def probe = CountProbe.new();
+	Instrumentation.insertLocalProbe(i.module, i.func.func_index, i.func.cur_bytecode.length - 1, probe);
+	i.args_i(5).assert2_i(9);
+	i.args_i(0).assert2_trap(TrapReason.UNREACHABLE);
+	i.t.assert_eq(0uL, probe.count);
+}
+
+// Tests that a probe on the final end of an inlined callee records the callee's local 0, not the result.
+def test_end_probe_inlined(i: ExeTester) {
+	def tuning_before = SpcTuning.maxInlineDepth;
+	SpcTuning.maxInlineDepth = 1;
+	def callee = i.newFunction(SigCache.i_i, [u8.!(Opcode.I32_CONST.code), 9]);
+	i.sig(SigCache.i_i).code([u8.!(Opcode.LOCAL_GET.code), 0, u8.!(Opcode.CALL.code), byte.!(callee.func_index)]);
+	def probe = LocalGetter.new(0);
+	Instrumentation.insertLocalProbe(i.module, callee.func_index, 3, probe);
+	i.args_i(5).assert2_i(9);
+	assertGot(i, probe.got, 5);
+	SpcTuning.maxInlineDepth = tuning_before;
+}
+
+// Tests a probe on the final end when a try_table catch jumps to the function's label.
+def test_end_probe_handler(i: ExeTester) {
+	i.extensions |= Extension.EXCEPTION_HANDLING;
+	def tag_decl = addTag(i);
+	i.sig(SigCache.i_i).codev([
+		u8.!(Opcode.TRY_TABLE.code), BpTypeCode.EmptyBlock.code, 1, BpCatchKind.CATCH.code, byte.!(tag_decl.tag_index), 0,
+		u8.!(Opcode.I32_CONST.code), 55,
+		u8.!(Opcode.THROW.code), byte.!(tag_decl.tag_index),
+		u8.!(Opcode.END.code),
+		u8.!(Opcode.I32_CONST.code), 11]);
+	def probe = endProbe(i);
+	i.args_i(5).assert2_i(55);
+	assertGot(i, probe.got, 5);
+}
+
+// Tests the result of a function with a frame variable whose resume handler jumps to the function's label.
+// The first run has no probe on the final end, and the second run has one.
+def test_end_probe_suspend(i: ExeTester) {
+	i.extensions |= Extension.EXCEPTION_HANDLING;
+	i.extensions |= Extension.LEGACY_EH;
+	i.extensions |= Extension.FUNCTION_REFERENCES;
+	i.extensions |= Extension.STACK_SWITCHING;
+	def tag_decl = addTag(i);
+	def tag_index = byte.!(tag_decl.tag_index);
+	def child_sig = i.newSig(SigCache.arr_v, SigCache.arr_v);
+	def child = i.newFunc(child_sig);
+	child.reffed = true;
+	i.addCodeV(child, [u8.!(Opcode.I32_CONST.code), 55, u8.!(Opcode.SUSPEND.code), tag_index]);
+	def child_heaptype = HeapType.Func(child_sig);
+	def cont = ContDecl.new(true, ValueTypes.NO_HEAPTYPES, child_heaptype);
+	cont.sig = child_sig;
+	def cont_index = byte.!(i.module.heaptypes.length);
+	i.module.addDecl(cont);
+	def cont_type = ValueTypes.Ref(true, cont);
+	i.sig0(SigCache.arr_v, [ValueType.I32, cont_type]).codev([
+		u8.!(Opcode.TRY.code), BpTypeCode.EmptyBlock.code, u8.!(Opcode.CATCH_ALL.code), u8.!(Opcode.END.code),
+		u8.!(Opcode.REF_FUNC.code), byte.!(child.func_index),
+		u8.!(Opcode.CONT_NEW.code), cont_index,
+		u8.!(Opcode.RESUME.code), cont_index, 1, 0, tag_index, 0,
+		u8.!(Opcode.I32_CONST.code), 0, u8.!(Opcode.REF_NULL.code), cont_index]);
+	def expected = Values.box_i(55);
+	assertFirstResult(i, expected);
+	def probe = CountProbe.new();
+	Instrumentation.insertLocalProbe(i.module, i.func.func_index, i.func.cur_bytecode.length - 1, probe);
+	assertFirstResult(i, expected);
+	i.t.assert_eq(1uL, probe.count);
 }
