@@ -1,3 +1,4 @@
+;; An if with an empty then arm, whose two edges reach the same block and give one path.
 (module
   (func $f (export "f") (param $x i32) (result i32)
     (local $r i32)

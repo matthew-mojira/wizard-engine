@@ -1,3 +1,4 @@
+;; Functions with empty blocks or with branches that all reach the same block, each giving one path.
 (module
   (func $empty_block (export "a") (result i32) (block) (i32.const 1))
   (func $brif_then_end (export "b") (param $x i32) (result i32)

@@ -1,4 +1,4 @@
-;; Branches to outer labels (depth > 0), including an unconditional `br` out of three levels.
+;; Branches to outer labels at depths 1 and 2, including an unconditional `br` out of three blocks.
 (module
   (func $f (export "f") (param $x i32) (result i32)
     (local $r i32)

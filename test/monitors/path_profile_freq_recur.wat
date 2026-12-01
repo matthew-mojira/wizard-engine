@@ -1,6 +1,6 @@
 ;; Exact path counts in a recursive function, recursing up to 20 deep.
 (module
-  ;; base case + 4 recursive paths (two diamonds on bits 0 and 1 of $n)
+  ;; the base case and 4 recursive paths, from the if/else on bit 0 and the if/else on bit 1 of $n
   (func $rec (export "rec") (param $n i32) (result i32) (local $r i32)
     (if (i32.eqz (local.get $n)) (then (return (i32.const 0))))
     (if (i32.and (local.get $n) (i32.const 1))

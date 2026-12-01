@@ -1,3 +1,4 @@
+;; An if with a nonempty then arm and no else, which gives two paths.
 (module
   (func $f (export "f") (param $x i32) (result i32)
     (local $r i32)

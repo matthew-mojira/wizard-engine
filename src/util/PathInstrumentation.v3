@@ -14,11 +14,9 @@ component PathInstrumentation {
 	}
 }
 
-// The probe at one block's last instruction: applies the instrumentation of the edge its branch
-// is about to take, and passes any path it completes to {count}; {r} lives in the frame variable
-// {pathRegVar}.
+// Probe inserted at the last instruction of a block to handle profiling on all outgoing edges.
 class PathSiteProbe extends Probe {
-	def pathRegVar: int;  // index into the frame variables to hold the register
+	def pathRegVar: int;  // index into the frame variables to hold the path register
 
 	def var kind = PathProbeKind.DIRECT; // how the block's last instruction selects an outgoing edge
 	def var imm: BrOnCastImm;
@@ -54,12 +52,12 @@ class PathSiteProbe extends Probe {
 		def accessor = loc.frame.getFrameAccessor();
 		def edge = selectEdge(accessor); // edge to be taken
 		def path = traverseEdge(accessor, edge);
-		// path >= 0 means we have reached the stage at the end of the function where we can record the final count
-		if (path >= 0)
+
+		if (path >= 0) // path completed
 			incCount(accessor, path);
 		return ProbeAction.Continue;
 	}
-	// Records one execution of {path}. Abstract depending on the implementation (monitor or trace)
+	// Records one execution of {path}.
 	def incCount(accessor: FrameAccessor, path: int);
 
 	// Returns the edge the probed instruction is about to take, read from its operand.
@@ -81,7 +79,7 @@ class PathSiteProbe extends Probe {
 			_ => return null; // cannot happen, DIRECT returns early above
 		}
 	}
-	// Applies the instrumentation of {edge} to {r}; returns the path it completes, or -1 if none.
+	// Applies instrumentation of {edge}. Returns the path number if the path is completed or -1 if not.
 	private def traverseEdge(accessor: FrameAccessor, edge: PathProfilingEdge) -> int {
 		match (edge.instrumentation) {
 			None => ;

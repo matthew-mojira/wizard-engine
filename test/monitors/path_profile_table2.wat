@@ -1,4 +1,4 @@
-;; A br_table with one label plus the default, which selects by index rather than like a br_if.
+;; A br_table with one label and a default, which gives two paths.
 (module
   (func $f (export "f") (param $x i32) (result i32)
     (block $L1

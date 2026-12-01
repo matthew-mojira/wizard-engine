@@ -1,3 +1,4 @@
+;; A br_table with five labels and a default, where every target returns, called with each index and three indices past the end.
 (module
   (func $wide_switch (export "wide_switch") (param $x i32)
     (block $L5
