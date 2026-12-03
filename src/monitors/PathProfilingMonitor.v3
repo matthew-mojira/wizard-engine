@@ -37,7 +37,7 @@ class PathProfilingMonitor extends Monitor {
 			def entry = entries[j];
 			def profile = entry.profile;
 			out.put1("func %q", entry.func.render(entry.module.names, _)).ln();
-			printCfg(out, profile);
+			profile.printCfg(out);
 			// iterate over call sites of this function
 			for (s < entry.sites.length) {
 				def site = entry.sites[s];
@@ -71,10 +71,11 @@ class PathProfilingMonitor extends Monitor {
 	}
 }
 
-
+// Fired at the start of a function and tracks, on function entry, the call site of this
+// function so that it gets the proper entry, and holds the per-call site path counts.
 private class PathCountsProbe(module: Module, func: FuncDecl, profile: PathProfile) extends Probe {
 	def numPaths = profile.numPaths + profile.selfLoops.length;
-	def callSiteVar = PathInstrumentation.newFrameVar(func); // holds the activation's call site index
+	def callSiteVar = PathInstrumentation.newFrameVar(func); // index of call site frame variable
 
 	// (func, pc) of the call sites TO this func, added as their first call enters
 	def sites = Vector<(FuncDecl, int)>.new();  // list of callers
@@ -87,7 +88,7 @@ private class PathCountsProbe(module: Module, func: FuncDecl, profile: PathProfi
 
 	def fire(loc: DynamicLoc) -> ProbeAction {
 		def accessor = loc.frame.getFrameAccessor();
-		def site = siteOf(accessor.caller());
+		def site = siteOf(accessor.caller()); // get call site
 		accessor.getWriter().setFrameVar(callSiteVar, Values.box_i(site));
 		return ProbeAction.Continue;
 	}
@@ -114,29 +115,11 @@ private class PathCountsProbe(module: Module, func: FuncDecl, profile: PathProfi
 		return sum;
 	}
 }
-// The monitor's probe, which counts each completed path under the activation's call site.
+
 private class PathMonitorProbe extends PathSiteProbe {
 	def counts: PathCountsProbe;
 	new(bi: BytecodeIterator, block: PathProfilingBlock, pathRegVar: int, counts) super(bi, block, pathRegVar) { }
 	def incCount(accessor: FrameAccessor, path: int) {
 		counts.counts[Values.unbox_i(accessor.getFrameVar(counts.callSiteVar))][path]++;
 	}
-}
-
-// Prints each block of the CFG and its outgoing edges, with their Val, increment and kind.
-def printCfg(out: TraceBuilder, p: PathProfile) {
-	p.entry.dfs(printBlock(out, _), null, null);
-}
-def printBlock(out: TraceBuilder, b: PathProfilingBlock) {
-	out.put3("  block %d +%d ... %d", b.id, b.bind_pos, b.end).ln();
-	b.outgoing.apply(fun (e: PathProfilingEdge) {
-		if (e.isChord) {
-			out.put3("    -> block %d val=%d inc=%d", e.target.id, e.val, e.increment);
-		} else {
-			out.put2("    -> block %d val=%d", e.target.id, e.val);
-		}
-		if (e.isDummy) out.puts(" DUMMY");
-		if (e.isBackedge) out.puts(" BACKEDGE");
-		out.ln();
-	});
 }
