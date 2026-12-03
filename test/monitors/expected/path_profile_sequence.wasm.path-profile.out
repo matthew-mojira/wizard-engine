@@ -43,22 +43,15 @@ func "three"
     counts[3] = 1
   caller #1 +38
     counts[7] = 1
-  counts[0] = 1
-      path: ENTRY +3 +18 +25 +41 +48 +64 +71 +74 EXIT
-  counts[1] = 1
-      path: ENTRY +3 +18 +25 +41 +48 +56 +71 +74 EXIT
-  counts[2] = 1
-      path: ENTRY +3 +18 +25 +33 +48 +64 +71 +74 EXIT
-  counts[3] = 1
-      path: ENTRY +3 +18 +25 +33 +48 +56 +71 +74 EXIT
-  counts[4] = 1
-      path: ENTRY +3 +10 +25 +41 +48 +64 +71 +74 EXIT
-  counts[5] = 1
-      path: ENTRY +3 +10 +25 +41 +48 +56 +71 +74 EXIT
-  counts[6] = 1
-      path: ENTRY +3 +10 +25 +33 +48 +64 +71 +74 EXIT
-  counts[7] = 1
-      path: ENTRY +3 +10 +25 +33 +48 +56 +71 +74 EXIT
+  counts:
+    [0] = 1	path: ENTRY +3 +18 +25 +41 +48 +64 +71 +74 EXIT
+    [1] = 1	path: ENTRY +3 +18 +25 +41 +48 +56 +71 +74 EXIT
+    [2] = 1	path: ENTRY +3 +18 +25 +33 +48 +64 +71 +74 EXIT
+    [3] = 1	path: ENTRY +3 +18 +25 +33 +48 +56 +71 +74 EXIT
+    [4] = 1	path: ENTRY +3 +10 +25 +41 +48 +64 +71 +74 EXIT
+    [5] = 1	path: ENTRY +3 +10 +25 +41 +48 +56 +71 +74 EXIT
+    [6] = 1	path: ENTRY +3 +10 +25 +33 +48 +64 +71 +74 EXIT
+    [7] = 1	path: ENTRY +3 +10 +25 +33 +48 +56 +71 +74 EXIT
 func #1
   block 115 ENTRY
     -> 113 val=0
@@ -69,5 +62,5 @@ func #1
   block 116 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +41 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +41 EXIT

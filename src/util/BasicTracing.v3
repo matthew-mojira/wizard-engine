@@ -7,8 +7,10 @@ def OUT = Trace.OUT;
 component BasicTracing {
 	var moduleFilter: DeclFilter;
 	var callsFilter: DeclFilter;
+	var pathsFilter: DeclFilter;
 	var memoryFilter: DeclFilter;
 	var points: List<PointFilter>;
+	private def traced = Vector<PathTrace>.new();  // list of path profiling information, per function
 
 	def reset() {
 		if (Trace.interpreter) Instrumentation.probes.add(TRACE_INTERP_PROBE);
@@ -19,7 +21,7 @@ component BasicTracing {
 	}
 	// Returns {true} if any basic tracing functionality is enabled.
 	def requiresInstrumentation() -> bool {
-		return callsFilter != null || memoryFilter != null || points != null;
+		return callsFilter != null || pathsFilter != null || memoryFilter != null || points != null;
 	}
 	// Instruments a single function.
 	def instrumentFunc(module: Module, func: FuncDecl) {
@@ -33,14 +35,21 @@ component BasicTracing {
 		if (callsFilter != null && callsFilter.matches(module, func)) {
 			Instrumentation.insertFuncEntryProbe(module, func.func_index, CALL_TRACE_PROBE);
 		}
+		if (pathsFilter != null && pathsFilter.matches(module, func)) {
+			if (func.imp == null) traced.put(PathTrace.new(module, func));
+		}
 		if (memoryFilter != null && memoryFilter.matches(module, func)) {
 			TraceMemoryInstrumenter.new(module).runOne(func);
 		}
 	}
 	// Instruments an entire module with basic tracing.
 	def instrumentModule(module: Module) {
-		if (callsFilter == null && memoryFilter == null && points == null) return;
+		if (callsFilter == null && pathsFilter == null && memoryFilter == null && points == null) return;
 		for (i < module.functions.length) instrumentFunc(module, module.functions[i]);
+	}
+	// Prints the --trace-paths counts of each traced function.
+	def reportPaths() {
+		for (i < traced.length) traced[i].report(OUT);
 	}
 }
 
@@ -106,6 +115,91 @@ class CallTraceProbe extends Probe {
 		}
 		OUT.puts(")").ln();
 		return ProbeAction.Continue;
+	}
+}
+
+// Profiles one function for --trace-paths and holds how many times each of its paths ran,
+// per call site.
+class PathTrace(module: Module, func: FuncDecl) {
+	def profile = PathProfile.new(func);
+	var counts: PathCountsProbe; // null if the function is not profiled
+
+	new() {
+		if (!profile.success) return;
+		counts = PathCountsProbe.new(module, func, profile);
+		Instrumentation.insertFuncEntryProbe(module, func.func_index, counts);
+		def pathRegVar = PathInstrumentation.newFrameVar(func);
+		def bi = BytecodeIterator.new().reset(func);
+		profile.entry.dfs(fun (b: PathProfilingBlock) {
+			if (!b.instrumented()) return;
+			def probe = PathSiteProbe.new(bi, b, pathRegVar, counts);
+			if (b.last_instr_pc < 0) Instrumentation.insertFuncEntryProbe(module, func.func_index, probe);
+			else Instrumentation.insertLocalProbe(module, func.func_index, b.last_instr_pc, probe);
+		}, null, null);
+	}
+	// Prints a table of the path counts of every call site, then the total of each path that ran with
+	// the route its path number denotes, then the trips around each self-loop, named by its block's
+	// start pc.
+	def report(out: TraceBuilder) {
+		if (counts == null) return;
+		out.put2("path profile of %q: %d paths", func.render(module.names, _), profile.numPaths).ln();
+		def table = callSiteTable();
+		def C = table.cells;
+		table.putTableHeader(out);
+		for (s < counts.sites.length) {
+			def site = counts.sites[s];
+			def row = counts.counts[s];
+			if (site.0 == null) {
+				C[0].puts("engine");
+				C[1].puts("-");
+			} else {
+				C[0].putd(site.0.func_index);
+				C[1].putd(site.1);
+			}
+			for (k < profile.numPaths) C[k + 2].putd(row[k]);
+			table.putTableRow(out);
+		}
+		out.puts("counts:").ln();
+		for (k < profile.numPaths) {
+			def n = counts.total(k);
+			if (n == 0) continue;
+			out.put2("  [%d] = %d\tpath:", k, n);
+			profile.renderPath(k, out);
+			out.ln();
+		}
+		for (i < profile.selfLoops.length) {
+			def n = counts.total(profile.numPaths + i);
+			if (n > 0) out.put2("  selfloop +%d = %d", profile.selfLoops[i].bind_pos, n).ln();
+		}
+	}
+	// Returns an empty table with columns func_id, pc and one per path index, each as wide as its
+	// widest entry.
+	private def callSiteTable() -> TraceTable {
+		def cols = profile.numPaths + 2;
+		def names = Array<string>.new(cols);
+		def widths = Array<int>.new(cols);
+		names[0] = "func_id";
+		names[1] = "pc";
+		for (k < profile.numPaths) names[k + 2] = Strings.format1("%d", k);
+		for (i < cols) widths[i] = names[i].length;
+		def sb = StringBuilder.new();
+		for (s < counts.sites.length) {
+			def site = counts.sites[s];
+			def row = counts.counts[s];
+			if (site.0 != null) {
+				sb.reset().putd(site.0.func_index);
+				if (sb.length > widths[0]) widths[0] = sb.length;
+				sb.reset().putd(site.1);
+				if (sb.length > widths[1]) widths[1] = sb.length;
+			}
+			for (k < profile.numPaths) {
+				sb.reset().putd(row[k]);
+				if (sb.length > widths[k + 2]) widths[k + 2] = sb.length;
+			}
+		}
+		def table = TraceTable.new(names);
+		for (i < cols) table.cells[i].set(byte.!(widths[i]), Justification.RIGHT, Color.NONE);
+		return table;
 	}
 }
 
