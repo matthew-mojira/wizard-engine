@@ -1,0 +1,54 @@
+<wasm func #3> +13
+  <wasm func "late_trap"> +24
+    !trap[UNREACHABLE]
+func "untaken_trap"
+  block 105 ENTRY
+    -> 100 val=0
+  block 100 +1 ... 5
+    -> 104 val=0
+    -> 102 val=1
+  block 104 +6 ... 9
+    -> 101 val=0
+  block 101 +9 ... 10
+    -> 106 EXIT val=0 inc=0
+  block 106 EXIT
+  block 102 +5 ... 6
+  caller #3 +3
+    counts[0] = 1
+  counts[0] = 1
+      path: ENTRY +1 +6 +9 EXIT
+func "late_trap"
+  block 119 ENTRY
+    -> 111 val=0
+  block 111 +3 ... 7
+    -> 114 val=0
+    -> 113 val=1
+  block 114 +12 ... 16
+    -> 115 val=0
+  block 115 +16 ... 24
+    -> 118 val=0
+    -> 116 val=1
+  block 118 +25 ... 28
+    -> 112 val=0
+  block 112 +28 ... 29
+    -> 120 EXIT val=0 inc=0
+  block 120 EXIT
+  block 116 +24 ... 25
+  block 113 +7 ... 12
+    -> 115 val=0 inc=1
+  caller #3 +8
+    counts[1] = 1
+  counts[0] = 0
+      path: ENTRY +3 +12 +16 +25 +28 EXIT
+  counts[1] = 1
+      path: ENTRY +3 +7 +16 +25 +28 EXIT
+func #3
+  block 123 ENTRY
+    -> 121 val=0
+  block 121 +1 ... 16
+    -> 122 val=0
+  block 122 +16 ... 17
+    -> 124 EXIT val=0 inc=0
+  block 124 EXIT
+  counts[0] = 0
+      path: ENTRY +1 +16 EXIT

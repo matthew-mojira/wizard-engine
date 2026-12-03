@@ -1,0 +1,33 @@
+;; Call-site tracking: a function called from two places in main and from another function,
+;; a recursive function with a branch before and after its recursive call, a function that is never called,
+;; and an imported function, which is not profiled.
+(module
+  (import "wave" "arg_len" (func $arg_len (param i32) (result i32)))
+  (func $callee (export "callee") (param $x i32) (result i32)
+    (if (result i32) (local.get $x)
+      (then (i32.const 1))
+      (else (i32.const 2))))
+  (func $caller (export "caller") (result i32)
+    (call $callee (i32.const 1)))
+  ;; returns at 0, and otherwise takes one arm of each if, chosen by the two low bits of $n
+  (func $rec (export "rec") (param $n i32) (result i32)
+    (local $r i32)
+    (if (i32.eqz (local.get $n)) (then (return (i32.const 0))))
+    (if (i32.and (local.get $n) (i32.const 1))
+      (then (local.set $r (i32.const 1)))
+      (else (local.set $r (i32.const 2))))
+    (local.set $r (i32.add (local.get $r) (call $rec (i32.sub (local.get $n) (i32.const 1)))))
+    (if (result i32) (i32.and (local.get $n) (i32.const 2))
+      (then (local.get $r))
+      (else (i32.sub (local.get $r) (i32.const 1)))))
+  (func $never (export "never") (param $x i32) (result i32)
+    (if (result i32) (local.get $x)
+      (then (i32.const 1))
+      (else (i32.const 2))))
+  (func (export "main")
+    (drop (call $callee (i32.const 0)))
+    (drop (call $callee (i32.const 1)))
+    (drop (call $caller))
+    (drop (call $rec (i32.const 4)))
+    (drop (call $arg_len (i32.const 0))))
+)
