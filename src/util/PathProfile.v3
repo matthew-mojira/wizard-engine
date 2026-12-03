@@ -7,13 +7,14 @@ component PathProfiling {
 class PathProfile(func: FuncDecl) {
 	def var success: bool = true;
 	def var numPaths: int;       // the paths are numbered 0 .. numPaths - 1
-	def var entry: PathProfilingBlock;
-	def var exit: PathProfilingBlock;
+	def var entry: PathProfilingBlock;   // dummy nodes added for algorithm
+	def var exit: PathProfilingBlock;    // dummy nodes added for algorithm
 	def var selfLoops: Array<PathProfilingBlock>;
-	private def tree = Vector<PathProfilingEdge>.new(); // the spanning tree's edges
+
+	private def tree = Vector<PathProfilingEdge>.new(); // edges of spanning tree
 	private var base: int; // id of first block of CFG
 	private def bi = BytecodeIterator.new().reset(func);
-	private var hasBackedge: bool; // set by convert, to reject the function when !PROFILE_BACKEDGES
+	private var hasBackedge: bool;
 
 	new() {
 		// reject functions that use exception handling and stack switching instructions
@@ -37,7 +38,6 @@ class PathProfile(func: FuncDecl) {
 		// build cfg for the function, then convert its representation to path profiling blocks/edges
 		// that we can attach the Ball-Larus information to
 		def cfg = CfgBuilder.new().build(func);
-		// ENTRY and EXIT are vertices of their own, which no instruction belongs to
 		entry = PathProfilingBlock.new(CfgBlock.new(-1));
 
 		base = cfg.id;
@@ -68,7 +68,6 @@ class PathProfile(func: FuncDecl) {
 		numPaths = entry.numPaths;
 
 		// (Section 3.3) use spanning trees to select edges to instrument and increment
-
 		// any spanning tree of the CFG, since there are no edge weights to maximize
 		def chords = spanningTree();
 		// (Ball Fig. 4) Determine Increment(e) for each chord in the spanning tree
@@ -77,8 +76,8 @@ class PathProfile(func: FuncDecl) {
 		// (Section 3.4) Figure 8. assign instrumentation to the edges
 		assignInstrumentation(chords);
 	}
-	// Converts {b} and every block it reaches, recording each node in {nodes} so that a block is
-	// converted once. An empty block is not converted: it stands for the block it leads to.
+
+	// convert CfgBlock type to PathProfilingBlock type and associated edges
 	private def convert(cfg_block: CfgBlock, nodes: Array<PathProfilingBlock>) -> PathProfilingBlock {
 		// skip empty blocks
 		while (cfg_block.last_instr_pc < 0) 
@@ -97,10 +96,11 @@ class PathProfile(func: FuncDecl) {
 			def cfg_edge = l.head;
 			def edge = link(block, convert(cfg_edge.target, nodes));
 			if (PathProfiling.PROFILE_BACKEDGES) edge.isBackedge = cfg_edge.isBackedge;
-			else if (cfg_edge.isBackedge) hasBackedge = true;
+			else if (cfg_edge.isBackedge) hasBackedge = true; // backedge detected = failure
 		}
 		return block;
 	}
+
 	// every path must end at EXIT, so route all `return`s to EXIT
 	private def addReturnEdges() {
 		entry.dfs(fun (b: PathProfilingBlock) {
@@ -114,7 +114,6 @@ class PathProfile(func: FuncDecl) {
 			}
 		}, null, null);
 	}
-	// appends, so {outgoing} keeps the order of {CfgBlock.outgoing}, which is reverse branch-label order
 	private def link(from: PathProfilingBlock, to: PathProfilingBlock) -> PathProfilingEdge {
 		def e = PathProfilingEdge.new(from, to);
 		from.outgoing.put(e);
@@ -168,19 +167,15 @@ class PathProfile(func: FuncDecl) {
 				// when the edge is the same
 
 				// check for duplicate edges from the previously iterated edges which have been previously assigned
-				var val = -1;
+				e.val = -1;
 				for (k < j) {
-					def twin = v.outgoing[k];
-					if (!twin.isDummy && twin.target == e.target) {
-						val = twin.val;
+					def e1 = v.outgoing[k];
+					if (!e.isDummy && e1.target == e.target) {
+						e.val = e1.val;
 						break;
 					}
 				}
-				if (val >= 0) {
-					// if edge already assigned value use it and move on
-					e.val = val;
-					continue;
-				}
+				if (e.val >= 0) continue;
 
 				// assign new value to edge
 				e.val = v.numPaths;
@@ -197,6 +192,7 @@ class PathProfile(func: FuncDecl) {
 		}
 		return true;
 	}
+
 	// (Section 3.3) Builds a spanning tree of the CFG, returning list of chords to instrument.
 	private def spanningTree() -> Vector<PathProfilingEdge> {
 		def chords = Vector<PathProfilingEdge>.new();
@@ -217,6 +213,7 @@ class PathProfile(func: FuncDecl) {
 		}, null);
 		return chords;
 	}
+
 	// (Fig. 4) Algorithm for determining Increment(e) for each chord e using a DFS of spanning tree T of graph G.
 	private def computeIncrements(chords: Vector<PathProfilingEdge>) {
 		// for each e in E - T do Increment(e) := 0, which is a new edge's default
@@ -226,6 +223,7 @@ class PathProfile(func: FuncDecl) {
 		// Increment(e) := Increment(e) + Events(e)
 		for (i < chords.length) chords[i].increment += chords[i].val;
 	}
+
 	// (Fig. 4) Walks the spanning tree from {v}, reached along {e} with {events}, adding Dir(e, f) * events
 	// to the increment of each chord f at {v}.
 	private def walk(events: int, v: PathProfilingBlock, e: PathProfilingEdge, chords: Vector<PathProfilingEdge>) {
@@ -257,6 +255,7 @@ class PathProfile(func: FuncDecl) {
 		if (e.source == f.target || e.target == f.source) return 1; // e and f in same direction
 		return -1; // e and f in opposite directions
 	}
+
 	// Sets each edge's instrumentation: the register initializations, count increments and register
 	// increments (Figure 8), then each backedge's count and restart or self-loop count (Section 4).
 	private def assignInstrumentation(chords: Vector<PathProfilingEdge>) {
@@ -320,9 +319,9 @@ class PathProfile(func: FuncDecl) {
 				e.instrumentation = PathProfilingInstrumentation.AddReg(e.increment);
 		}
 
-		// TODO review this further
 		// (Section 4) instrument each backedge with [count[r]++; r=0], combining in the increments of its
-		// two dummy edges. (Section 4.1) a self-loop instead counts its iterations, past the path counts.
+		// two dummy edges. 
+		// (Section 4.1) self loops get an extra counter just for the # of iterations in that self loop
 		def loops = Vector<PathProfilingBlock>.new();
 		if (PathProfiling.PROFILE_BACKEDGES) {
 			entry.dfs(fun (b: PathProfilingBlock) {
@@ -330,18 +329,14 @@ class PathProfile(func: FuncDecl) {
 					def e = b.outgoing[i];
 					if (!e.isBackedge) continue;
 					if (e.source == e.target) {
-						// (Section 4.1) a self-loop repeats a vertex without changing the path, so it
-						// counts its trips in a slot of its own, past the path counts
+						// add a space for self-loops (unless it already exists)
 						if (loops.length == 0 || loops[loops.length - 1] != b) loops.put(b);
 						e.instrumentation = PathProfilingInstrumentation.IncCount(numPaths + loops.length - 1);
 						continue;
 					}
-					// the loop bottom's ->EXIT dummy increments the counter, the loop head's ENTRY-> dummy
-					// reinitializes {r}; a dummy in the spanning tree has increment 0
-					// addDummies linked the dummies last, so each is last in its vector
-					def ex = e.source.outgoing[e.source.outgoing.length - 1]; // e.source->EXIT
-					def en = e.target.incoming[e.target.incoming.length - 1]; // ENTRY->e.target
-					e.instrumentation = PathProfilingInstrumentation.IncCountAndInitReg(ex.increment, en.increment);
+					def exit = e.source.outgoing[e.source.outgoing.length - 1]; // e.source->EXIT
+					def entry = e.target.incoming[e.target.incoming.length - 1]; // ENTRY->e.target
+					e.instrumentation = PathProfilingInstrumentation.IncCountAndInitReg(exit.increment, entry.increment);
 				}
 			}, null, null);
 		}
@@ -359,14 +354,36 @@ class PathProfile(func: FuncDecl) {
 					break;
 				}
 			}
-			if (v == entry) out.puts(" ENTRY");
-			else out.put1(" +%d", v.bind_pos);
-			if (pick.isDummy) out.puts(" ..");
+			if (v == entry) {
+				if (pick.isDummy) out.puts(" BACKEDGE");
+				else out.puts(" ENTRY");
+			} else {
+				out.put1(" +%d", v.bind_pos);
+			}
 			dummy = pick.isDummy;
 			k -= pick.val;
 			v = pick.target;
 		}
-		if (!dummy) out.puts(" EXIT");
+		if (dummy) out.puts(" BACKEDGE");
+		else out.puts(" EXIT");
+	}
+	// Prints each block of the CFG and its outgoing edges, with their Val, increment and kind.
+	def printCfg(out: TraceBuilder) {
+		entry.dfs(printBlock(out, _), null, null);
+	}
+	def printBlock(out: TraceBuilder, b: PathProfilingBlock) {
+		if (b == entry) out.put1("  block %d ENTRY", b.id).ln();
+		else if (b == exit) out.put1("  block %d EXIT", b.id).ln();
+		else out.put3("  block %d +%d ... %d", b.id, b.bind_pos, b.end).ln();
+		b.outgoing.apply(fun (e: PathProfilingEdge) {
+			out.put1("    -> %d", e.target.id);
+			if (e.target == exit) out.puts(" EXIT");
+			out.put1(" val=%d", e.val);
+			if (e.isChord) out.put1(" inc=%d", e.increment);
+			if (e.isDummy) out.puts(" DUMMY");
+			if (e.isBackedge) out.puts(" BACKEDGE");
+			out.ln();
+		});
 	}
 }
 
@@ -388,7 +405,7 @@ class PathProfilingBlock(cfg_block: CfgBlock) {
 	def end = cfg_block.end;
 	def last_instr_pc = cfg_block.last_instr_pc;
 
-	def outgoing = Vector<PathProfilingEdge>.new();
+	def outgoing = Vector<PathProfilingEdge>.new(); // reverse branch-label order
 	def incoming = Vector<PathProfilingEdge>.new();
 	private var mark: int;
 

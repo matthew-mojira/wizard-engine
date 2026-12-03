@@ -1,11 +1,11 @@
 func "main"
-  block 102 +-1 ... -1
-    -> block 100 val=0
+  block 102 ENTRY
+    -> 100 val=0
   block 100 +1 ... 15
-    -> block 101 val=0
+    -> 101 val=0
   block 101 +15 ... 16
-    -> block 103 val=0 inc=0
-  block 103 +-1 ... -1
+    -> 103 EXIT val=0 inc=0
+  block 103 EXIT
   caller engine
     counts[0] = 1
   counts[0] = 1

@@ -1,9 +1,6 @@
 // Copyright 2026 Wizard authors. All rights reserved.
 // See LICENSE for details of Apache 2.0 license.
 
-// How a probe's branch selects its outgoing edge.
-enum PathProbeKind { DIRECT, IF, TABLE, NULL, NONNULL, CAST, CAST_FAIL }
-
 component PathInstrumentation {
 	// Appends an i32 frame variable to {func} and returns its index.
 	def newFrameVar(func: FuncDecl) -> int {
@@ -18,7 +15,7 @@ component PathInstrumentation {
 class PathSiteProbe extends Probe {
 	def pathRegVar: int;  // index into the frame variables to hold the path register
 
-	def var kind = PathProbeKind.DIRECT; // how the block's last instruction selects an outgoing edge
+	def var opcode: Opcode;
 	def var imm: BrOnCastImm;
 	def var edges: Array<PathProfilingEdge>; // the outgoing edges from this block
 
@@ -30,23 +27,13 @@ class PathSiteProbe extends Probe {
 
 		if (edges.length > 1) {
 			bi.at(block.last_instr_pc, -1);
-			match (bi.current()) {
-				BR_TABLE => kind = PathProbeKind.TABLE;
-				BR_ON_NULL => kind = PathProbeKind.NULL;
-				BR_ON_NON_NULL => kind = PathProbeKind.NONNULL;
-				BR_ON_CAST => {
-					imm = bi.immptr().read_BrOnCastImm();
-					kind = PathProbeKind.CAST;
-				}
-				BR_ON_CAST_FAIL => {
-					imm = bi.immptr().read_BrOnCastImm();
-					kind = PathProbeKind.CAST_FAIL;
-				}
-				IF, BR_IF => kind = PathProbeKind.IF;
-				_ => ; // no other instruction gives a block two or more edges
+			opcode = bi.current();
+			match (opcode) {
+				BR_ON_CAST, BR_ON_CAST_FAIL => imm = bi.immptr().read_BrOnCastImm();
+				_ => ;
 			}
 		}
-		if (kind == PathProbeKind.TABLE) Ranges.reverse(edges); // XXX br_table places its edges backwards
+		if (opcode == Opcode.BR_TABLE) Ranges.reverse(edges); // XXX br_table places edges backwards
 	}
 	def fire(loc: DynamicLoc) -> ProbeAction {
 		def accessor = loc.frame.getFrameAccessor();
@@ -57,26 +44,27 @@ class PathSiteProbe extends Probe {
 			incCount(accessor, path);
 		return ProbeAction.Continue;
 	}
+
 	// Records one execution of {path}.
 	def incCount(accessor: FrameAccessor, path: int);
 
 	// Returns the edge the probed instruction is about to take, read from its operand.
 	private def selectEdge(accessor: FrameAccessor) -> PathProfilingEdge {
-		// a direct probe has only one outgoing edge
-		if (kind == PathProbeKind.DIRECT) return edges[0];
+		// a block with one outgoing edge always takes it
+		if (edges.length == 1) return edges[0];
 
 		def v = accessor.getOperand(0);
-		match (kind) {
-			TABLE => {
+		match (opcode) {
+			BR_TABLE => {
 				def u = Values.unbox_u(v);
 				return edges[if(u >= u32.!(edges.length), edges.length - 1, int.!(u))];
 			}
-			NULL => return edges[if(Values.isNull(v), 1, 0)];
-			NONNULL => return edges[if(Values.isNull(v), 0, 1)];
-			CAST => return edges[if(Runtime.cast(accessor.func().instance, imm.null2(), imm.ht2, v), 1, 0)];
-			CAST_FAIL => return edges[if(Runtime.cast(accessor.func().instance, imm.null2(), imm.ht2, v), 0, 1)];
-			IF => return edges[if(Values.unbox_u(v) != 0, 1, 0)];
-			_ => return null; // cannot happen, DIRECT returns early above
+			BR_ON_NULL => return edges[if(Values.isNull(v), 1, 0)];
+			BR_ON_NON_NULL => return edges[if(Values.isNull(v), 0, 1)];
+			BR_ON_CAST => return edges[if(Runtime.cast(accessor.func().instance, imm.null2(), imm.ht2, v), 1, 0)];
+			BR_ON_CAST_FAIL => return edges[if(Runtime.cast(accessor.func().instance, imm.null2(), imm.ht2, v), 0, 1)];
+			IF, BR_IF => return edges[if(Values.unbox_u(v) != 0, 1, 0)];
+			_ => return edges[0]; // no other instruction gives a block two or more edges
 		}
 	}
 	// Applies instrumentation of {edge}. Returns the path number if the path is completed or -1 if not.
