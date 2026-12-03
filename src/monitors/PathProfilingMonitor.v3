@@ -24,7 +24,7 @@ class PathProfilingMonitor extends Monitor {
 				bi.reset(func);
 				profile.entry.dfs(fun (b: PathProfilingBlock) {
 					if (!b.instrumented()) return;
-					def probe = PathMonitorProbe.new(bi, b, pathRegVar, entry);
+					def probe = PathSiteProbe.new(bi, b, pathRegVar, entry);
 					// XXX can be combiend with the probe above? this is only for one probe on `ENTRY -> head` edge
 					if (b.last_instr_pc < 0) Instrumentation.insertFuncEntryProbe(m, func.func_index, probe);
 					else Instrumentation.insertLocalProbe(m, func.func_index, b.last_instr_pc, probe);
@@ -56,9 +56,9 @@ class PathProfilingMonitor extends Monitor {
 				}
 			}
 			// each path number with the route it denotes, so counts[k] can be read back to a route
+			out.puts("  counts:").ln();
 			for (k < profile.numPaths) {
-				out.put2("  counts[%d] = %d", k, entry.total(k)).ln();
-				out.puts("      path:");
+				out.put2("    [%d] = %d\tpath:", k, entry.total(k));
 				profile.renderPath(k, out);
 				out.ln();
 			}
@@ -68,58 +68,5 @@ class PathProfilingMonitor extends Monitor {
 				out.put3("  selfloop[block %d +%d] = %d", block.id, block.last_instr_pc, entry.total(profile.numPaths + i)).ln();
 			}
 		}
-	}
-}
-
-// Fired at the start of a function and tracks, on function entry, the call site of this
-// function so that it gets the proper entry, and holds the per-call site path counts.
-private class PathCountsProbe(module: Module, func: FuncDecl, profile: PathProfile) extends Probe {
-	def numPaths = profile.numPaths + profile.selfLoops.length;
-	def callSiteVar = PathInstrumentation.newFrameVar(func); // index of call site frame variable
-
-	// (func, pc) of the call sites TO this func, added as their first call enters
-	def sites = Vector<(FuncDecl, int)>.new();  // list of callers
-	def counts = Vector<Array<int>>.new();      // corresponding list of path counts
-
-	new() {
-		// add misc calls: the engine and host functions, which have no wasm frame
-		addSite((null, -1));
-	}
-
-	def fire(loc: DynamicLoc) -> ProbeAction {
-		def accessor = loc.frame.getFrameAccessor();
-		def site = siteOf(accessor.caller()); // get call site
-		accessor.getWriter().setFrameVar(callSiteVar, Values.box_i(site));
-		return ProbeAction.Continue;
-	}
-	// Returns the index of the call site that {caller} describes, adding it if new.
-	private def siteOf(caller: FrameLoc) -> int {
-		match (caller) {
-			Wasm(func, pc, frame) => {
-				for (i < sites.length) if (sites[i] == (func.decl, pc)) return i; // XXX: linear search
-				return addSite((func.decl, pc));
-			}
-			_ => return 0;
-		}
-	}
-	// Adds {site} and returns its index.
-	private def addSite(site: (FuncDecl, int)) -> int {
-		sites.put(site);
-		counts.put(Array<int>.new(numPaths));
-		return sites.length - 1;
-	}
-	// Returns the count of {path} summed over every call site.
-	def total(path: int) -> int {
-		var sum = 0;
-		for (i < counts.length) sum += counts[i][path];
-		return sum;
-	}
-}
-
-private class PathMonitorProbe extends PathSiteProbe {
-	def counts: PathCountsProbe;
-	new(bi: BytecodeIterator, block: PathProfilingBlock, pathRegVar: int, counts) super(bi, block, pathRegVar) { }
-	def incCount(accessor: FrameAccessor, path: int) {
-		counts.counts[Values.unbox_i(accessor.getFrameVar(counts.callSiteVar))][path]++;
 	}
 }

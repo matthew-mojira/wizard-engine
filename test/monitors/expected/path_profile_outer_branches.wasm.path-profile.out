@@ -30,12 +30,10 @@ func "outer"
     counts[0] = 1
   caller #4 +28
     counts[0] = 1
-  counts[0] = 3
-      path: ENTRY +3 +14 +21 +26 +34 +42 +45 EXIT
-  counts[1] = 2
-      path: ENTRY +3 +14 +34 +42 +45 EXIT
-  counts[2] = 1
-      path: ENTRY +3 +42 +45 EXIT
+  counts:
+    [0] = 3	path: ENTRY +3 +14 +21 +26 +34 +42 +45 EXIT
+    [1] = 2	path: ENTRY +3 +14 +34 +42 +45 EXIT
+    [2] = 1	path: ENTRY +3 +42 +45 EXIT
 func "br_dead"
   block 115 ENTRY
     -> 109 val=0
@@ -57,10 +55,9 @@ func "br_dead"
     counts[1] = 1
   caller #4 +43
     counts[1] = 1
-  counts[0] = 1
-      path: ENTRY +3 +13 +29 +32 EXIT
-  counts[1] = 2
-      path: ENTRY +3 +24 +29 +32 EXIT
+  counts:
+    [0] = 1	path: ENTRY +3 +13 +29 +32 EXIT
+    [1] = 2	path: ENTRY +3 +24 +29 +32 EXIT
 func "mid_return"
   block 122 ENTRY
     -> 117 val=0
@@ -80,10 +77,9 @@ func "mid_return"
     counts[1] = 1
   caller #4 +58
     counts[1] = 1
-  counts[0] = 1
-      path: ENTRY +1 +8 +11 EXIT
-  counts[1] = 2
-      path: ENTRY +1 +5 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +8 +11 EXIT
+    [1] = 2	path: ENTRY +1 +5 EXIT
 func "both_return"
   block 129 ENTRY
     -> 124 val=0
@@ -101,10 +97,9 @@ func "both_return"
     counts[1] = 1
   caller #4 +73
     counts[1] = 1
-  counts[0] = 1
-      path: ENTRY +1 +9 EXIT
-  counts[1] = 2
-      path: ENTRY +1 +5 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +9 EXIT
+    [1] = 2	path: ENTRY +1 +5 EXIT
 func #4
   block 133 ENTRY
     -> 131 val=0
@@ -115,5 +110,5 @@ func #4
   block 134 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +76 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +76 EXIT

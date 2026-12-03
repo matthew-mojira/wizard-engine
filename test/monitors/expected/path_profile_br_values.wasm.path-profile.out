@@ -17,10 +17,9 @@ func "br_if_value"
     counts[1] = 1
   caller #2 +13
     counts[1] = 1
-  counts[0] = 1
-      path: ENTRY +1 +9 +12 +13 EXIT
-  counts[1] = 2
-      path: ENTRY +1 +12 +13 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +9 +12 +13 EXIT
+    [1] = 2	path: ENTRY +1 +12 +13 EXIT
 func "table_value"
   block 110 ENTRY
     -> 106 val=0
@@ -40,10 +39,9 @@ func "table_value"
     counts[0] = 1
   caller #2 +28
     counts[0] = 1
-  counts[0] = 2
-      path: ENTRY +1 +17 +18 EXIT
-  counts[1] = 1
-      path: ENTRY +1 +13 +17 +18 EXIT
+  counts:
+    [0] = 2	path: ENTRY +1 +17 +18 EXIT
+    [1] = 1	path: ENTRY +1 +13 +17 +18 EXIT
 func #2
   block 114 ENTRY
     -> 112 val=0
@@ -54,5 +52,5 @@ func #2
   block 115 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +31 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +31 EXIT

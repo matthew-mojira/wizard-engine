@@ -19,10 +19,9 @@ func "callee"
     counts[1] = 1
   caller "caller" +3
     counts[1] = 1
-  counts[0] = 1
-      path: ENTRY +1 +8 +10 +11 EXIT
-  counts[1] = 2
-      path: ENTRY +1 +5 +10 +11 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +8 +10 +11 EXIT
+    [1] = 2	path: ENTRY +1 +5 +10 +11 EXIT
 func "caller"
   block 109 ENTRY
     -> 107 val=0
@@ -33,8 +32,8 @@ func "caller"
   block 110 EXIT
   caller #5 +11
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +5 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +5 EXIT
 func "rec"
   block 122 ENTRY
     -> 111 val=0
@@ -69,16 +68,12 @@ func "rec"
     counts[2] = 1
     counts[3] = 1
     counts[4] = 1
-  counts[0] = 1
-      path: ENTRY +3 +11 +24 +28 +51 +56 +57 EXIT
-  counts[1] = 1
-      path: ENTRY +3 +11 +24 +28 +48 +56 +57 EXIT
-  counts[2] = 1
-      path: ENTRY +3 +11 +19 +28 +51 +56 +57 EXIT
-  counts[3] = 1
-      path: ENTRY +3 +11 +19 +28 +48 +56 +57 EXIT
-  counts[4] = 1
-      path: ENTRY +3 +8 EXIT
+  counts:
+    [0] = 1	path: ENTRY +3 +11 +24 +28 +51 +56 +57 EXIT
+    [1] = 1	path: ENTRY +3 +11 +24 +28 +48 +56 +57 EXIT
+    [2] = 1	path: ENTRY +3 +11 +19 +28 +51 +56 +57 EXIT
+    [3] = 1	path: ENTRY +3 +11 +19 +28 +48 +56 +57 EXIT
+    [4] = 1	path: ENTRY +3 +8 EXIT
 func "never"
   block 129 ENTRY
     -> 124 val=0
@@ -94,10 +89,9 @@ func "never"
   block 130 EXIT
   block 126 +5 ... 8
     -> 128 val=0 inc=1
-  counts[0] = 0
-      path: ENTRY +1 +8 +10 +11 EXIT
-  counts[1] = 0
-      path: ENTRY +1 +5 +10 +11 EXIT
+  counts:
+    [0] = 0	path: ENTRY +1 +8 +10 +11 EXIT
+    [1] = 0	path: ENTRY +1 +5 +10 +11 EXIT
 func #5
   block 133 ENTRY
     -> 131 val=0
@@ -108,5 +102,5 @@ func #5
   block 134 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +24 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +24 EXIT

@@ -47,14 +47,11 @@ func "deep"
     counts[0] = 1
   caller #4 +88
     counts[0] = 1
-  counts[0] = 4
-      path: ENTRY +1 +24 +26 +27 EXIT
-  counts[1] = 3
-      path: ENTRY +1 +5 +20 +22 +26 +27 EXIT
-  counts[2] = 2
-      path: ENTRY +1 +5 +9 +16 +18 +22 +26 +27 EXIT
-  counts[3] = 1
-      path: ENTRY +1 +5 +9 +13 +18 +22 +26 +27 EXIT
+  counts:
+    [0] = 4	path: ENTRY +1 +24 +26 +27 EXIT
+    [1] = 3	path: ENTRY +1 +5 +20 +22 +26 +27 EXIT
+    [2] = 2	path: ENTRY +1 +5 +9 +16 +18 +22 +26 +27 EXIT
+    [3] = 1	path: ENTRY +1 +5 +9 +13 +18 +22 +26 +27 EXIT
 func "if_in_table"
   block 120 ENTRY
     -> 113 val=0
@@ -87,12 +84,10 @@ func "if_in_table"
     counts[0] = 1
   caller #4 +130
     counts[0] = 1
-  counts[0] = 3
-      path: ENTRY +1 +23 +26 EXIT
-  counts[1] = 2
-      path: ENTRY +1 +11 +19 +21 EXIT
-  counts[2] = 1
-      path: ENTRY +1 +11 +16 +21 EXIT
+  counts:
+    [0] = 3	path: ENTRY +1 +23 +26 EXIT
+    [1] = 2	path: ENTRY +1 +11 +19 +21 EXIT
+    [2] = 1	path: ENTRY +1 +11 +16 +21 EXIT
 func "table_in_if"
   block 129 ENTRY
     -> 122 val=0
@@ -123,12 +118,10 @@ func "table_in_if"
     counts[0] = 1
   caller #4 +172
     counts[0] = 1
-  counts[0] = 3
-      path: ENTRY +1 +23 +26 EXIT
-  counts[1] = 2
-      path: ENTRY +1 +5 +19 EXIT
-  counts[2] = 1
-      path: ENTRY +1 +5 +15 EXIT
+  counts:
+    [0] = 3	path: ENTRY +1 +23 +26 EXIT
+    [1] = 2	path: ENTRY +1 +5 +19 EXIT
+    [2] = 1	path: ENTRY +1 +5 +15 EXIT
 func "join"
   block 137 ENTRY
     -> 131 val=0
@@ -159,12 +152,10 @@ func "join"
     counts[0] = 1
   caller #4 +202
     counts[0] = 1
-  counts[0] = 3
-      path: ENTRY +3 +32 +37 +43 EXIT
-  counts[1] = 2
-      path: ENTRY +3 +25 +37 +43 EXIT
-  counts[2] = 1
-      path: ENTRY +3 +18 +37 +43 EXIT
+  counts:
+    [0] = 3	path: ENTRY +3 +32 +37 +43 EXIT
+    [1] = 2	path: ENTRY +3 +25 +37 +43 EXIT
+    [2] = 1	path: ENTRY +3 +18 +37 +43 EXIT
 func #4
   block 141 ENTRY
     -> 139 val=0
@@ -175,5 +166,5 @@ func #4
   block 142 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +205 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +205 EXIT

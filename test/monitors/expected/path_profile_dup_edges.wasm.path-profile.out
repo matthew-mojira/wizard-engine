@@ -13,8 +13,8 @@ func "empty_then"
     counts[0] = 1
   caller #4 +8
     counts[0] = 1
-  counts[0] = 2
-      path: ENTRY +1 +5 +8 EXIT
+  counts:
+    [0] = 2	path: ENTRY +1 +5 +8 EXIT
 func "br_if_to_end"
   block 111 ENTRY
     -> 107 val=0
@@ -30,8 +30,8 @@ func "br_if_to_end"
     counts[0] = 1
   caller #4 +18
     counts[0] = 1
-  counts[0] = 2
-      path: ENTRY +1 +7 +10 EXIT
+  counts:
+    [0] = 2	path: ENTRY +1 +7 +10 EXIT
 func "table_dups"
   block 117 ENTRY
     -> 113 val=0
@@ -57,10 +57,9 @@ func "table_dups"
     counts[0] = 1
   caller #4 +43
     counts[0] = 1
-  counts[0] = 3
-      path: ENTRY +1 +17 +20 EXIT
-  counts[1] = 2
-      path: ENTRY +1 +13 EXIT
+  counts:
+    [0] = 3	path: ENTRY +1 +17 +20 EXIT
+    [1] = 2	path: ENTRY +1 +13 EXIT
 func "nested_empty"
   block 124 ENTRY
     -> 119 val=0
@@ -77,8 +76,8 @@ func "nested_empty"
   block 125 EXIT
   caller #4 +46
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +7 +8 +9 +12 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +7 +8 +9 +12 EXIT
 func #4
   block 128 ENTRY
     -> 126 val=0
@@ -89,5 +88,5 @@ func #4
   block 129 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +49 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +49 EXIT

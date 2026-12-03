@@ -8,5 +8,5 @@ func #0
   block 103 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +53 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +53 EXIT

@@ -14,13 +14,14 @@ component PathInstrumentation {
 // Probe inserted at the last instruction of a block to handle profiling on all outgoing edges.
 class PathSiteProbe extends Probe {
 	def pathRegVar: int;  // index into the frame variables to hold the path register
+	def counts: PathCountsProbe; // the call sites of this function and their path counts
 
 	def var opcode: Opcode;
 	def var imm: BrOnCastImm;
 	def var edges: Array<PathProfilingEdge>; // the outgoing edges from this block
 
 	// bi must be set to this function
-	new(bi: BytecodeIterator, block: PathProfilingBlock, pathRegVar) {
+	new(bi: BytecodeIterator, block: PathProfilingBlock, pathRegVar, counts) {
 		// skip dummy edges which don't get instrumentation
 		// addDummies appends them last, so the real edges are a prefix
 		edges = Ranges.dup(block.outgoing.send(Ranges.skipTrailing(_, PathProfilingEdge.isDummy)));
@@ -46,7 +47,11 @@ class PathSiteProbe extends Probe {
 	}
 
 	// Records one execution of {path}.
-	def incCount(accessor: FrameAccessor, path: int);
+	def incCount(accessor: FrameAccessor, path: int) {
+		def v = accessor.getFrameVar(counts.callSiteVar);
+		def site = Values.unbox_i(v);
+		counts.counts[site][path]++;
+	}
 
 	// Returns the edge the probed instruction is about to take, read from its operand.
 	private def selectEdge(accessor: FrameAccessor) -> PathProfilingEdge {
@@ -88,5 +93,50 @@ class PathSiteProbe extends Probe {
 	}
 	private def setR(accessor: FrameAccessor, v: int) {
 		accessor.getWriter().setFrameVar(pathRegVar, Values.box_i(v));
+	}
+}
+
+// Fired at the start of a function and tracks, on function entry, the call site of this
+// function so that it gets the proper entry, and holds the per-call site path counts.
+class PathCountsProbe(module: Module, func: FuncDecl, profile: PathProfile) extends Probe {
+	def numPaths = profile.numPaths + profile.selfLoops.length;
+	def callSiteVar = PathInstrumentation.newFrameVar(func); // index of call site frame variable
+
+	// (func, pc) of the call sites TO this func, added as their first call enters
+	def sites = Vector<(FuncDecl, int)>.new();  // list of callers
+	def counts = Vector<Array<int>>.new();      // corresponding list of path counts
+
+	new() {
+		// add misc calls: the engine and host functions, which have no wasm frame
+		addSite((null, -1));
+	}
+
+	def fire(loc: DynamicLoc) -> ProbeAction {
+		def accessor = loc.frame.getFrameAccessor();
+		def site = siteOf(accessor.caller()); // get call site
+		accessor.getWriter().setFrameVar(callSiteVar, Values.box_i(site));
+		return ProbeAction.Continue;
+	}
+	// Returns the index of the call site that {caller} describes, adding it if new.
+	private def siteOf(caller: FrameLoc) -> int {
+		match (caller) {
+			Wasm(func, pc, frame) => {
+				for (i < sites.length) if (sites[i] == (func.decl, pc)) return i; // XXX: linear search
+				return addSite((func.decl, pc));
+			}
+			_ => return 0;
+		}
+	}
+	// Adds {site} and returns its index.
+	private def addSite(site: (FuncDecl, int)) -> int {
+		sites.put(site);
+		counts.put(Array<int>.new(numPaths));
+		return sites.length - 1;
+	}
+	// Returns the count of {path} summed over every call site.
+	def total(path: int) -> int {
+		var sum = 0;
+		for (i < counts.length) sum += counts[i][path];
+		return sum;
 	}
 }

@@ -19,10 +19,9 @@ func "if_else"
     counts[1] = 1
   caller #3 +13
     counts[1] = 1
-  counts[0] = 1
-      path: ENTRY +1 +8 +10 +11 EXIT
-  counts[1] = 2
-      path: ENTRY +1 +5 +10 +11 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +8 +10 +11 EXIT
+    [1] = 2	path: ENTRY +1 +5 +10 +11 EXIT
 func "if_then"
   block 112 ENTRY
     -> 107 val=0
@@ -42,10 +41,9 @@ func "if_then"
     counts[1] = 1
   caller #3 +28
     counts[1] = 1
-  counts[0] = 1
-      path: ENTRY +3 +11 +14 EXIT
-  counts[1] = 2
-      path: ENTRY +3 +7 +11 +14 EXIT
+  counts:
+    [0] = 1	path: ENTRY +3 +11 +14 EXIT
+    [1] = 2	path: ENTRY +3 +7 +11 +14 EXIT
 func "br_if"
   block 118 ENTRY
     -> 114 val=0
@@ -65,10 +63,9 @@ func "br_if"
     counts[1] = 1
   caller #3 +43
     counts[1] = 1
-  counts[0] = 1
-      path: ENTRY +3 +9 +13 +16 EXIT
-  counts[1] = 2
-      path: ENTRY +3 +13 +16 EXIT
+  counts:
+    [0] = 1	path: ENTRY +3 +9 +13 +16 EXIT
+    [1] = 2	path: ENTRY +3 +13 +16 EXIT
 func #3
   block 122 ENTRY
     -> 120 val=0
@@ -79,5 +76,5 @@ func #3
   block 123 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +46 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +46 EXIT

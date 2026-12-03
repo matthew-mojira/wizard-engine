@@ -14,8 +14,8 @@ func "leaf"
     counts[0] = 1
   caller #5 +13
     counts[0] = 1
-  counts[0] = 4
-      path: ENTRY +1 +3 EXIT
+  counts:
+    [0] = 4	path: ENTRY +1 +3 EXIT
 func "by_return"
   block 106 ENTRY
     -> 104 val=0
@@ -24,8 +24,8 @@ func "by_return"
   block 107 EXIT
   caller #5 +4
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 EXIT
 func "by_tail"
   block 110 ENTRY
     -> 108 val=0
@@ -34,8 +34,8 @@ func "by_tail"
   block 111 EXIT
   caller #5 +7
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 EXIT
 func "by_tail_indirect"
   block 114 ENTRY
     -> 112 val=0
@@ -44,8 +44,8 @@ func "by_tail_indirect"
   block 115 EXIT
   caller #5 +10
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 EXIT
 func "by_tail_ref"
   block 118 ENTRY
     -> 116 val=0
@@ -54,8 +54,8 @@ func "by_tail_ref"
   block 119 EXIT
   caller #5 +13
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 EXIT
 func #5
   block 122 ENTRY
     -> 120 val=0
@@ -66,5 +66,5 @@ func #5
   block 123 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +16 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +16 EXIT

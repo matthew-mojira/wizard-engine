@@ -4,8 +4,8 @@ func "target"
   block 156 +1 ... 2
     -> 158 EXIT val=0 inc=0
   block 158 EXIT
-  counts[0] = 0
-      path: ENTRY +1 EXIT
+  counts:
+    [0] = 0	path: ENTRY +1 EXIT
 func #4
   block 161 ENTRY
     -> 159 val=0
@@ -16,5 +16,5 @@ func #4
   block 162 EXIT
   caller engine
     counts[0] = 1
-  counts[0] = 1
-      path: ENTRY +1 +11 EXIT
+  counts:
+    [0] = 1	path: ENTRY +1 +11 EXIT
