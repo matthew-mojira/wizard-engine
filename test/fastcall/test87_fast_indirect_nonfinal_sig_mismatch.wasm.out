@@ -1,0 +1,3 @@
+<wasm func #2> +3
+  <wasm func "wrap"> +5
+    !trap[FUNC_SIG_MISMATCH]
