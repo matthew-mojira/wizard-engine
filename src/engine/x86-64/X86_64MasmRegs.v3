@@ -188,7 +188,7 @@ component X86_64MasmRegs {
 	})();
 	
 	// Interpreter registers which need to be spilled (once) to the frame before being used.
-	def SPILLED_IVARS: Array<Reg> = [INT_EXEC_ENV.ip, INT_EXEC_ENV.stp, INT_EXEC_ENV.curpc];
+	def SPILLED_IVARS: Array<Reg> = [INT_EXEC_ENV.ip, INT_EXEC_ENV.stp, INT_EXEC_ENV.curpc, INT_EXEC_ENV.vsp];
 	// Interpreter registers which cache an element of the frame so don't need to be spilled.
 	def CACHED_IVARS: Array<Reg> = [INT_EXEC_ENV.func_decl, INT_EXEC_ENV.eip, INT_EXEC_ENV.dispatch];
 	// Interpreter registers which may be used in the fast-SPC context.

@@ -20,6 +20,7 @@ component Debug {
 
 	// Manually-declared breakpoints that help debugging with gdb/lldb.
 	def afterCompileModule(m: Module) #no-inline { }
+	def afterFastCompileModule(m: Module) #no-inline { }
 	def afterCompile(f: FuncDecl, addr: u64) #no-inline { }
 	def invoke(wf: WasmFunction) { }
 	def invokeInterpreter(wf: WasmFunction) { }

@@ -28,6 +28,9 @@ class Module(filename: string) {
 	var target_module: TargetModule;
 	var new_funcs: int;
 
+	var fast_target_module: TargetModule;
+	def fast_funcs = Vector<FuncDecl>.new();
+
 	var names: NameSection;
 
 	// Add a new declaration to this module. Automatically manages the various
@@ -181,6 +184,10 @@ class FuncDecl(sig_index: int) extends Decl {
 	var target_code: TargetCode;
 	var tierup_trigger: int = int.max;
 	var handlers = FuncHandlerInfo.new();
+
+	var fast_target_code: TargetCode;  // addr for FAST_CALL_N only
+	var is_declared_fast: bool = false;
+	var fast_call_idx: int = -1;
 
 	def render(names: NameSection, buf: StringBuilder) -> StringBuilder {
 		var name = if (names != null, names.getFuncName(func_index));

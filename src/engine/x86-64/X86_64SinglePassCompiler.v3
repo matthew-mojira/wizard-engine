@@ -31,8 +31,10 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 	def mmasm = X86_64MacroAssembler.new(w, X86_64MasmRegs.CONFIG);
 	def asm = mmasm.asm;
 
-	new(extensions: Extension.set, limits: Limits, config: RegConfig)
-		super(X86_64MasmRegs.SPC_EXEC_ENV, mmasm, X86_64MasmRegs.SPC_ALLOC.copy(), extensions, limits) {
+	new(extensions: Extension.set, limits: Limits, config: RegConfig, fast: bool)
+		super(X86_64MasmRegs.SPC_EXEC_ENV, mmasm, 
+				if(fast, X86_64MasmRegs.FAST_INT_ALLOC.copy(), X86_64MasmRegs.SPC_ALLOC.copy()),
+				extensions, limits, fast) {
 		mmasm.trap_stubs = TRAPS_STUB;
 	}
 	private def visitCompareI(asm: X86_64Assembler, cond: X86_64Cond) -> bool {
@@ -1178,6 +1180,46 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 	def getSpcInlinedFrameIp() -> long {
 		return long.view(INLINED_FRAME_STUB.start);
 	}
+	def getInterpreterFrameIp() -> long {
+		return X86_64PreGenStubs.getSpcIntEntry() - Pointer.NULL;
+	}
+	def emitFastPrologue() {
+		masm.emit_addw_r_i(INT.ip, 1); 	// increment ip
+		masm.emit_compute_pc(-2); 	// compute r_curpc
+		// FAST_CALL_N computes ip and curpc itself and enters here
+		// save the registers computed above to the frame
+		masm.emit_save_ivar(INT.ip);
+		masm.emit_save_ivar(INT.stp);
+		if (!FeatureDisable.stacktraces) masm.emit_save_ivar(INT.curpc);
+		allocIVars();
+	}
+	def emitFastDispatch() {
+		var opcode     = G(INT.tmp0);
+		var base       = G(INT.tmp1);
+		var r_ip       = G(INT.ip);
+		var r_dispatch = G(INT.dispatch);
+		var ptr        = r_ip.plus(0);
+		var ic         = X86_64PreGenStubs.getInterpreterCode();
+		var table      = if(FeatureDisable.globalProbes, IcCodeRef.new(ic.header.fastDispatchTableOffset));
+		var increment  = true;
+
+		if (ptr != null) asm.movbzx_r_m(opcode, ptr);
+		if (increment) asm.inc_r(r_ip);
+		match (FastIntTuning.dispatchEntrySize) {
+			4 => {
+				if (table == null) {
+					asm.movd_r_m(base, r_dispatch.plusR(opcode, 4, 0));
+				} else {
+					var addr = ic.start + table.offset;
+					asm.movd_r_m(base, X86_64Addr.new(null, opcode, 4, int.!(addr - Pointer.NULL)));
+				}
+				// if (dispatchJmpOffset < 0) dispatchJmpOffset = w.pos;
+				asm.ijmp_r(base);
+			}
+			_ => System.error("X86_64MacroAssembler",
+					Strings.format1("emit_int_dispatch called on unsupported dispatch entry size: %d", FastIntTuning.dispatchEntrySize));
+		}
+	}
 	def allocIVars() {
 		for (reg in X86_64MasmRegs.FAST_IVARS)
 			regAlloc.assign(reg, IVAR_SLOT);
@@ -1190,6 +1232,9 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 		for (reg in X86_64MasmRegs.FAST_IVARS) {
 			if (regAlloc.hasAssignment(reg, IVAR_SLOT)) continue;
 			allocFixed(ValueKind.REF, reg, u32.!(IVAR_SLOT));
+			// vsp already holds the value computed by the epilogue
+			if (reg == INT.vsp) continue;
+			// FIXME curpc restored without check of stacktrace option
 			if (reg != INT.dispatch) mmasm.emit_restore_ivar(reg);
 			else if (!FeatureDisable.globalProbes) mmasm.emit_load_dispatch_table_reg(reg);
 		}
@@ -1254,7 +1299,9 @@ class X86_64SpcModuleCode extends X86_64SpcCode {
 	var sourcePcs: Vector<(int, List<FuncLoc>)>;
 	var embeddedRefOffsets: Vector<int>;
 
-	new(mapping) super("spc-module", mapping.range.start, mapping.range.end) {
+	def fast: bool;
+
+	new(mapping, fast) super("spc-module", mapping.range.start, mapping.range.end) {
 		RiGc.registerScanner(this, X86_64SpcModuleCode.scan);
 	}
 
@@ -1317,11 +1364,20 @@ class X86_64SpcModuleCode extends X86_64SpcCode {
 			var h = NativeFrameHandle.Spc(p_rsp);
 			if (inline_ctx == null) {
 				h.set_curpc(-1);
-			} else if (inline_ctx.tail == null) {
-				h.set_curpc(inline_ctx.head.pc);
 			} else {
-				p_rsp = reconstructInlinedFramesForTrap(p_rsp, inline_ctx);
-				(ucontext + ucontext_rsp_offset).store<Pointer>(p_rsp);
+				if (fast) {
+					// add interpreter frame to the list of frames
+					def frame_wf = (p_rsp + NativeInterpreterFrame.wasm_func.offset).load<WasmFunction>();
+					def frame_pc = X86_64Interpreter.computePCFromFrame(p_rsp);
+					inline_ctx = Lists.fromArray(Arrays.append(FuncLoc(frame_wf.decl.func_index, frame_pc), Lists.toArray(inline_ctx)));
+				}
+				// Check on the size of the inline context
+				if (inline_ctx.tail == null) {
+					h.set_curpc(inline_ctx.head.pc);
+				} else {
+					p_rsp = reconstructInlinedFramesForTrap(p_rsp, inline_ctx);
+					(ucontext + ucontext_rsp_offset).store<Pointer>(p_rsp);
+				}
 			}
 		}
 
@@ -1347,7 +1403,7 @@ class X86_64SpcModuleCode extends X86_64SpcCode {
 			var pc  = inlined[i].pc;
 
 			r_rsp += -8;
-			r_rsp.store<Pointer>(INLINED_FRAME_STUB.start + 1);
+			r_rsp.store<Pointer>(INLINED_FRAME_STUB.start + 1);  // XXX interpreter SPC entry in fast mode?
 
 			r_rsp += -NativeInterpreterFrame.size;  // move rsp?
 			var h = NativeFrameHandle.Spc(r_rsp);
@@ -1596,6 +1652,8 @@ def codePointer<P, R>(f: P -> R) -> Pointer {
 
 // Global functionality associated with the single-pass compiler for X86-64.
 component X86_64Spc {
+	// Byte length of the fast prologue code before the FAST_CALL_N entry point.
+	def FAST_ENTRY_OFFSET = 13;
 	// A handy chokepoint for entering JIT code from V3.
 	def invoke(wf: WasmFunction, sp: Pointer) -> Throwable {
 		return V3_SPC_ENTRY_FUNC.get()(wf, sp, wf.decl.target_code.spc_entry);

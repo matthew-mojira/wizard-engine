@@ -81,7 +81,7 @@ def KIND_CONT = SpcConsts.KIND_CONT;
 def IVAR_SLOT = SpcConsts.IVAR_SLOT;
 
 // Compiles Wasm bytecode to machine code in a single pass via a MacroAssembler.
-class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAlloc, extensions: Extension.set, limits: Limits) extends BytecodeVisitor {
+class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAlloc, extensions: Extension.set, limits: Limits, fast: bool) extends BytecodeVisitor {
 	def instrTracer = if(Trace.compiler, InstrTracer.new());
 	def config = masm.regConfig;
 	def regs = xenv;
@@ -94,7 +94,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	var num_unrefs = 0;
 
 	// Abstract state of the value stack
-	def state = SpcState.new(regAlloc);
+	def state = SpcState.new(regAlloc, fast);
 	// Other state
 	def trap_labels = Vector<(TrapReason, MasmLabel, Array<SpcFrame>)>.new();
 
@@ -171,6 +171,11 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 
 		// Push initial frame for top-level function
 		state.frame_stack.clear();
+		if (fast) {
+			// in fast mode, push an SpcFrame which indicates the calling interpreter
+			def interp_frame = SpcFrame.new(null, module, 0, 0, 0, -1, null);
+			pushSpcFrame(interp_frame);
+		}
 		var initial_frame = SpcFrame.new(func, module, 0, 0, func.num_slots(), 0, masm.newLabel(func.cur_bytecode.length));
 		pushSpcFrame(initial_frame);
 
@@ -365,36 +370,43 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		if (!cond) bailout(Strings.format3(msg, p1, p2, p3));
 	}
 	def emitPrologue() {
-		// Allocate stack frame
-		masm.emit_subw_r_i(regs.sp, frame.frameSize);
+		if (fast) {
+			emitFastPrologue();
+		} else {
+			// Allocate stack frame
+			masm.emit_subw_r_i(regs.sp, frame.frameSize);
 
-		// Spill VSP
-		emit_spill_vsp(regs.vsp); // XXX: track VSP-spilled state
-		// Spill wf: WasmFunction
-		masm.emit_mov_m_r(ValueKind.REF, frame.wasm_func_slot, regs.func_arg);
-		// Load wf.instance and spill
-		masm.emit_v3_WasmFunction_instance_r_r(regs.instance, regs.func_arg);
-		masm.emit_mov_m_r(ValueKind.REF, frame.instance_slot, regs.instance);
-		// Clear FrameAccessor
-		masm.emit_mov_m_l(frame.accessor_slot, 0); // XXX: value kind
-		// Clear inlined whamm instance
-		if (SpcTuning.inlineWhammProbes && SpcTuning.intrinsifyWhammProbe) {
-			masm.emit_mov_m_l(frame.inlined_instance_slot, 0);
+			// Spill VSP
+			emit_spill_vsp(regs.vsp); // XXX: track VSP-spilled state
+			// Spill wf: WasmFunction
+			masm.emit_mov_m_r(ValueKind.REF, frame.wasm_func_slot, regs.func_arg);
+			// Load wf.instance and spill
+			masm.emit_v3_WasmFunction_instance_r_r(regs.instance, regs.func_arg);
+			masm.emit_mov_m_r(ValueKind.REF, frame.instance_slot, regs.instance);
+			// Clear FrameAccessor
+			masm.emit_mov_m_l(frame.accessor_slot, 0); // XXX: value kind
+			// Clear inlined whamm instance
+			if (SpcTuning.inlineWhammProbes && SpcTuning.intrinsifyWhammProbe) {
+				masm.emit_mov_m_l(frame.inlined_instance_slot, 0);
+			}
 		}
 
 		// Compute VFP = VSP - sig.params.length * SLOT_SIZE
 		masm.emit_mov_r_r(ValueKind.REF, regs.vfp, regs.vsp); // XXX: use 3-addr adjustment of VFP
 		masm.emit_subw_r_i(regs.vfp, sig.params.length * masm.valuerep.slot_size);
-		// XXX: skip spilling of VFP
-		masm.emit_mov_m_r(ValueKind.REF, frame.vfp_slot, regs.vfp);
 
-		// Load instance.memories[0].start into MEM0_BASE and spill
-		if (module.memories.length > 0) {
-			// XXX: skip loading memory base if function doesn't access memory
-			masm.emit_v3_Instance_memories_r_r(regs.mem0_base, regs.instance);
-			masm.emit_v3_Array_elem_r_ri(ValueKind.REF, regs.mem0_base, regs.mem0_base, 0);
-			masm.emit_v3_Memory_start_r_r(regs.mem0_base, regs.mem0_base);
-			masm.emit_mov_m_r(ValueKind.REF, frame.mem0_base_slot, regs.mem0_base);
+		if (!fast) {
+			// XXX: skip spilling of VFP
+			masm.emit_mov_m_r(ValueKind.REF, frame.vfp_slot, regs.vfp);
+
+			// Load instance.memories[0].start into MEM0_BASE and spill
+			if (module.memories.length > 0) {
+				// XXX: skip loading memory base if function doesn't access memory
+				masm.emit_v3_Instance_memories_r_r(regs.mem0_base, regs.instance);
+				masm.emit_v3_Array_elem_r_ri(ValueKind.REF, regs.mem0_base, regs.mem0_base, 0);
+				masm.emit_v3_Memory_start_r_r(regs.mem0_base, regs.mem0_base);
+				masm.emit_mov_m_r(ValueKind.REF, frame.mem0_base_slot, regs.mem0_base);
+			}
 		}
 	}
 	def visitLocalDecl(count: u32, vtc: ValueTypeCode) {
@@ -992,61 +1004,63 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	}
 	def visitCallIndirect(op: Opcode, sig_index: u31, table_index: u31, tailCall: bool) {
 		var sig = SigDecl.!(module.heaptypes[sig_index]);
+		var vsp_reg = allocTmpFixed(ValueKind.REF, regs.vsp);
+		var sv = popFixedReg(regs.func_arg);
+		var func_reg = sv.reg;
+		emit_load_instance(regs.instance);
+
+		var table_reg = allocTmp(ValueKind.REF);
+		var tmp_reg = allocTmp(ValueKind.REF);
+		spillRegAndFree(regs.func_arg);
+
+		// tmp1 = load table[table_index] from instance
+		masm.emit_v3_Instance_tables_r_r(table_reg, regs.instance);
+		masm.emit_v3_Array_elem_r_ri(ValueKind.REF, table_reg, table_reg, int.!(table_index));
+		// bounds check
+		masm.emit_v3_Table_ids_r_r(tmp_reg, table_reg);
+		masm.emit_v3_Array_bounds_check_rr(tmp_reg, func_reg, newTrapLabel(TrapReason.FUNC_INVALID));
+		// signature check
+		masm.emit_v3_Array_elem_r_rr(ValueKind.I32, tmp_reg, tmp_reg, func_reg); // XXX: using ref reg as int
+		masm.emit_br_r_i(ValueKind.I32, MasmCmpBr.EQ, tmp_reg, -1, newTrapLabel(TrapReason.FUNC_INVALID));
+
+		if (sig.final) {
+			// Final signatures can do an exact signature check.
+			masm.emit_br_r_i(ValueKind.I32, MasmCmpBr.NE, tmp_reg, sig.canon_id, newTrapLabel(TrapReason.FUNC_SIG_MISMATCH));
+			// load from table
+			masm.emit_v3_Table_funcs_r_r(tmp_reg, table_reg);
+			masm.emit_v3_Array_elem_r_rr(ValueKind.REF, func_reg, tmp_reg, func_reg);
+		} else {
+			// Non-final signatures do a fast-path check and then fallback to a runtime call.
+			var sigokpt = masm.newLabel(it.pc);
+			masm.emit_br_r_i(ValueKind.I32, MasmCmpBr.EQ, tmp_reg, sig.canon_id, sigokpt);
+			state.emitSaveAll(resolver, SpillMode.SAVE_AND_REMEMBER_STORED); // XXX: no need to save all regs?
+			var arg2 = regs.runtime_arg2;
+			// load from table into runtime arg0
+			masm.emit_v3_Table_funcs_r_r(arg2, table_reg);
+			masm.emit_v3_Array_elem_r_rr(ValueKind.REF, arg2, arg2, func_reg);
+			// call runtime
+			emit_load_instance(regs.runtime_arg0);
+			masm.emit_mov_r_i(regs.runtime_arg1, sig_index);
+			masm.emit_call_runtime_checkFuncSigSubtyping(); // XXX: emit inline code for subtype check
+			// result == null implies sig mismatch
+			masm.emit_br_r(regs.runtime_ret0, MasmBrCond.REF_NULL, newTrapLabel(TrapReason.FUNC_SIG_MISMATCH));
+			masm.emit_mov_r_r(ValueKind.REF, func_reg, regs.runtime_ret0);
+
+			emit_reload_regs();
+			state.emitRestoreAll(resolver);
+			var end = masm.newLabel(it.pc);
+			masm.emit_br(end);
+
+			// load from table
+			masm.bindLabel(sigokpt);
+			masm.emit_v3_Table_funcs_r_r(tmp_reg, table_reg);
+			masm.emit_v3_Array_elem_r_rr(ValueKind.REF, func_reg, tmp_reg, func_reg);
+			masm.bindLabel(end);
+		}
+
+		pushReg(ValueKind.REF, func_reg);
 		withReconstructedInlinedFrames(fun {
-			var vsp_reg = allocTmpFixed(ValueKind.REF, regs.vsp);
-			var sv = popFixedReg(regs.func_arg);
-			var func_reg = sv.reg;
-			emit_load_instance(regs.instance);
-
-			var table_reg = allocTmp(ValueKind.REF);
-			var tmp_reg = allocTmp(ValueKind.REF);
-			spillRegAndFree(regs.func_arg);
-
-			// tmp1 = load table[table_index] from instance
-			masm.emit_v3_Instance_tables_r_r(table_reg, regs.instance);
-			masm.emit_v3_Array_elem_r_ri(ValueKind.REF, table_reg, table_reg, int.!(table_index));
-			// bounds check
-			masm.emit_v3_Table_ids_r_r(tmp_reg, table_reg);
-			masm.emit_v3_Array_bounds_check_rr(tmp_reg, func_reg, newTrapLabel(TrapReason.FUNC_INVALID));
-			// signature check
-			masm.emit_v3_Array_elem_r_rr(ValueKind.I32, tmp_reg, tmp_reg, func_reg); // XXX: using ref reg as int
-			masm.emit_br_r_i(ValueKind.I32, MasmCmpBr.EQ, tmp_reg, -1, newTrapLabel(TrapReason.FUNC_INVALID));
-
-			if (sig.final) {
-				// Final signatures can do an exact signature check.
-				masm.emit_br_r_i(ValueKind.I32, MasmCmpBr.NE, tmp_reg, sig.canon_id, newTrapLabel(TrapReason.FUNC_SIG_MISMATCH));
-				// load from table
-				masm.emit_v3_Table_funcs_r_r(tmp_reg, table_reg);
-				masm.emit_v3_Array_elem_r_rr(ValueKind.REF, func_reg, tmp_reg, func_reg);
-			} else {
-				// Non-final signatures do a fast-path check and then fallback to a runtime call.
-				var sigokpt = masm.newLabel(it.pc);
-				masm.emit_br_r_i(ValueKind.I32, MasmCmpBr.EQ, tmp_reg, sig.canon_id, sigokpt);
-				state.emitSaveAll(resolver, SpillMode.SAVE_AND_REMEMBER_STORED); // XXX: no need to save all regs?
-				var arg2 = regs.runtime_arg2;
-				// load from table into runtime arg0
-				masm.emit_v3_Table_funcs_r_r(arg2, table_reg);
-				masm.emit_v3_Array_elem_r_rr(ValueKind.REF, arg2, arg2, func_reg);
-				// call runtime
-				emit_load_instance(regs.runtime_arg0);
-				masm.emit_mov_r_i(regs.runtime_arg1, sig_index);
-				masm.emit_call_runtime_checkFuncSigSubtyping(); // XXX: emit inline code for subtype check
-				// result == null implies sig mismatch
-				masm.emit_br_r(regs.runtime_ret0, MasmBrCond.REF_NULL, newTrapLabel(TrapReason.FUNC_SIG_MISMATCH));
-				masm.emit_mov_r_r(ValueKind.REF, func_reg, regs.runtime_ret0);
-
-				emit_reload_regs();
-				state.emitRestoreAll(resolver);
-				var end = masm.newLabel(it.pc);
-				masm.emit_br(end);
-
-				// load from table
-				masm.bindLabel(sigokpt);
-				masm.emit_v3_Table_funcs_r_r(tmp_reg, table_reg);
-				masm.emit_v3_Array_elem_r_rr(ValueKind.REF, func_reg, tmp_reg, func_reg);
-				masm.bindLabel(end);
-			}
-
+			popFixedReg(regs.func_arg);
 			emitCallToReg(sig, func_reg, vsp_reg, tmp_reg, true, tailCall);
 		});
 	}
@@ -2286,7 +2300,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			masm.emit_call_runtime_op(op);
 		};
 		// Reconstruct stack frames across runtime calls that might (Wasm-level) trap.
- 		if (canTrap) withReconstructedInlinedFrames(emit); else emit();
+ 		if (canTrap || fast) withReconstructedInlinedFrames(emit); else emit();
 		emitPopStackRsp();
 		dropN(args);
 		for (t in results) state.push(typeToKindFlags(t) | TAG_STORED | IS_STORED, NO_REG, 0);
@@ -2422,15 +2436,24 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			}
 		}
 
-		if (isInlined()) return;
+		// don't emit return if we are in an inlined function
+		if (ctl_base_sp != 0) return;
 
 		// Compute VSP = VFP + state.sp
 		emit_compute_vsp(regs.vsp, state.sp);
-		// Return to caller
-		masm.emit_mov_r_i(regs.ret_throw, 0);
-		// Deallocate stack frame
-		masm.emit_addw_r_i(regs.sp, frame.frameSize);
-		masm.emit_ret();
+		if (!fast) {
+			// Return to caller
+			masm.emit_mov_r_i(regs.ret_throw, 0);
+			// Deallocate stack frame
+			masm.emit_addw_r_i(regs.sp, frame.frameSize);
+			masm.emit_ret();
+		} else {
+			// restore vfp
+			masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
+			// restore interpreter registers (but only if they were ever borrowed in this function)
+			restoreIVars();
+			emitFastDispatch();
+		}
 	}
 	def emitOsrEntry(osr_entry_label: MasmLabel, state: Array<SpcVal>) {
 		if (Trace.compiler) Trace.OUT.put1("  OSR (+%d)", osr_entry_label.create_pos).ln();
@@ -2455,6 +2478,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def emitTrapReturn(label: MasmLabel, reason: TrapReason) {
 		if (label != null) masm.bindLabel(label);
 		masm.emit_mov_r_trap(regs.ret_throw, reason);
+		// FIXME support fast mode, though this is never called
 		masm.emit_addw_r_i(regs.sp, frame.frameSize);
 		masm.emit_ret();
 	}
@@ -2465,6 +2489,11 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		return label;
 	}
 	def getSpcInlinedFrameIp() -> long;
+	def getInterpreterFrameIp() -> long;
+	// Emits the entry sequence for a function compiled in fast mode.
+	def emitFastPrologue();
+	// Emits a dispatch to the next bytecode at the end of a function compiled in fast mode.
+	def emitFastDispatch();
 	// Operations for tracking interpreter registers for fast handlers.
 	def allocIVars();
 	def evictIVars();
@@ -2474,20 +2503,30 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		unrefRegs();
 		Metrics.spc_static_reconst.val++;
 		masm.emit_inc_metric(Metrics.spc_dynamic_reconst);
-		def real_frame = frames[0];
-		masm.emit_mov_m_i(xenv.pc_slot, real_frame.pc);
-		def outer_module = real_frame.module;
+		def outer_module = frames[0].module;
+		def vfp_reg = allocTmp(ValueKind.REF);
+		var inst_reg: Reg;
+		var mem_reg: Reg;
+		if (fast) {
+			masm.emit_mov_r_r(ValueKind.REF, vfp_reg, regs.vfp);
 
-		// load instance
-		var inst_reg = allocTmp(ValueKind.REF);
-		masm.emit_mov_r_m(ValueKind.REF, inst_reg, frame.instance_slot);
-		var mem_reg = allocTmp(ValueKind.REF);
-		masm.emit_mov_r_m(ValueKind.REF, mem_reg, frame.mem0_base_slot);
+			inst_reg = regs.instance;  // |\ use regs from interpreter
+			mem_reg  = regs.mem0_base; // |/
+		} else {
+			def real_frame = frames[0];
+			masm.emit_mov_m_i(xenv.pc_slot, real_frame.pc);
+
+			masm.emit_mov_r_m(ValueKind.REF, vfp_reg, frame.vfp_slot);
+
+			// load instance
+			inst_reg = allocTmp(ValueKind.REF);
+			masm.emit_mov_r_m(ValueKind.REF, inst_reg, frame.instance_slot);
+			mem_reg  = allocTmp(ValueKind.REF);
+			masm.emit_mov_r_m(ValueKind.REF, mem_reg, frame.mem0_base_slot);
+		}
 		// Load instance.functions
 		def func_reg = allocTmp(ValueKind.REF);
 		masm.emit_v3_Instance_functions_r_r(func_reg, inst_reg);
-		def vfp_reg = allocTmp(ValueKind.REF);
-		masm.emit_mov_r_m(ValueKind.REF, vfp_reg, frame.vfp_slot);
 		var prev_base_sp = int.view(frames[0].local_base_sp);
 		var wasm_func_reg = allocTmp(ValueKind.REF);
 
@@ -2511,7 +2550,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			def cur_base_sp = int.view(frame_info.local_base_sp);
 			def delta = (cur_base_sp - prev_base_sp) * masm.valuerep.slot_size;
 			def func_reg = if(frame_info.module == outer_module, func_reg, whamm_func_reg);
-			emitReconstructStackFrame(frame_info, frames.length - i - 1, delta,
+			def return_addr = if(fast && i == 1, getInterpreterFrameIp(), getSpcInlinedFrameIp() + 1);
+			emitReconstructStackFrame(frame_info, frames.length - i - 1, delta, return_addr,
 					wasm_func_reg, func_reg, inst_reg, mem_reg, vfp_reg, inl_inst_reg, inl_mem0_reg);
 			prev_base_sp = cur_base_sp;
 		}
@@ -2519,11 +2559,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		unrefRegs();
 		return total_space;
 	}
-	def emitReconstructStackFrame(spcFrame: SpcFrame, offset: int, vfp_delta: int,
+	def emitReconstructStackFrame(spcFrame: SpcFrame, offset: int, vfp_delta: int, return_addr: long,
 			wasm_func_reg: Reg, func_reg: Reg, inst_reg: Reg, mem_reg: Reg, vfp_reg: Reg, inl_inst_reg: Reg, inl_mem0_reg: Reg) {
-		// Use inlined frame stub IP as return address for all reconstructed frames
-		def return_addr = getSpcInlinedFrameIp() + 1;
-
 		def frame_offset = offset * (frame.frameSize + 8);
 		// Write inlined frame stub IP as return address
 		def retaddr_slot = MasmAddr(regs.sp, frame_offset + frame.frameSize);
@@ -2574,8 +2611,11 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			def space = emitReconstructStackFrames(snapshotFrames());
 			emit();
 			if (space > 0) {
+				// reload VFP from the deepest inlined frame
+				if (fast) masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot.plus(space - frame.frameSize - 8));
 				masm.emit_addw_r_i(regs.sp, space);
-				masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
+				// if not fast, just get it from the slot
+				if (!fast) masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
 			}
 		} else {
 			emit();
@@ -2694,8 +2734,14 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		masm.emit_mov_m_r(ValueKind.REF, frame.vsp_slot, reg);
 	}
 	def emit_reload_regs() {
-		// XXX: recompute VFP from VSP - #slots?
-		masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
+		if (fast) {
+			emit_load_instance(regs.instance);
+			// assume outcall has clobbered the IVar registers
+			evictIVars(); 
+		} else {
+			// XXX: recompute VFP from VSP - #slots?
+			masm.emit_mov_r_m(ValueKind.REF, regs.vfp, frame.vfp_slot);
+		}
 		if (module.memories.length > 0) {
 			if (whamm_config.is_inlined) {
 				masm.emit_mov_r_m(ValueKind.REF, regs.mem0_base, frame.inlined_mem0_base_slot);
@@ -3043,10 +3089,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		}
 		state.frame_stack.push(frame);
 		// Update cached copies from new top frame
-		it.reset(frame.func).at(frame.pc, -1);
+		if (frame.func != null) it.reset(frame.func).at(frame.pc, -1); // null = fast interpreter
 		module = frame.module;
 		func = frame.func;
-		sig = func.sig;
+		sig = if(func != null, func.sig);
 		num_locals = frame.num_locals;
 		local_base_sp = frame.local_base_sp;
 		ctl_base_sp = frame.ctl_base_sp;
@@ -3076,7 +3122,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		return state.frame_stack.top > 1;
 	}
 	def inlineDepth() -> int {
-		return state.frame_stack.top - 1;
+		return state.frame_stack.top - if(fast, 2, 1);
 	}
 	def snapshotFrames() -> Array<SpcFrame> {
 		var frames = Array<SpcFrame>.new(state.frame_stack.top);
@@ -3092,7 +3138,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		if (Trace.compiler) OUT.put1("    inline func #%d? ", func.func_index);
 
 		if (func.imp != null) return no("imported");
-		if (inlineDepth() >= SpcTuning.maxInlineDepth) return no("max inline depth exceeded");
+		def max_depth = if(fast, SpcTuning.maxFastInlineDepth, SpcTuning.maxInlineDepth);
+		if (inlineDepth() >= max_depth) return no("max inline depth exceeded");
 		if (func.orig_bytecode.length > SpcTuning.maxInlineBytecodeSize) return no("func too large");
 		if (func.sig.params.length > SpcTuning.maxInlineParams) return no("too many parameters");
 
@@ -3283,7 +3330,7 @@ class SpcFrame {
 	new(func, module, local_base_sp, ctl_base_sp, num_locals, pc, ret_label) {}
 }
 
-class SpcState(regAlloc: RegAlloc) {
+class SpcState(regAlloc: RegAlloc, useIVars: bool) {
 	// Abstract state of the value stack (shared across frames)
 	var state = Array<SpcVal>.new(INITIAL_VALUE_STACK_SIZE);
 	// whether or not value in the abstract stack belongs to a frame variable
@@ -3292,7 +3339,6 @@ class SpcState(regAlloc: RegAlloc) {
 	var ctl_stack = ArrayStack<SpcControl>.new();
 	// Frame management (for inlining)
 	var frame_stack = ArrayStack<SpcFrame>.new();
-	def useIVars = false; // TODO replace with `fast` option when implemented in SPC
 	// Reset the state for starting a new function.
 	def reset(sig: SigDecl) {
 		sp = 0;

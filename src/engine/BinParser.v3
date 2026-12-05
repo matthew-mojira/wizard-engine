@@ -1,6 +1,8 @@
 // Copyright 2019 Ben L. Titzer. All rights reserved.
 // See LICENSE for details of Apache 2.0 license.
 
+var fast_calls = 0; // number of numbered FAST_CALL instructions allocated
+
 // Parses the binary format of WebAssembly and produces an in-memory module
 // representation. The parser uses a "push" model which allows the creator to
 // input segments of data into the parser incrementally, e.g. if streaming it
@@ -136,6 +138,10 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 			// enforce section ordering and uniqueness
 			if (seen_sections[kind.code]) return err.abs(addr).DuplicateSection(kind);
 			else if (kind.tag < seen_section) return err.abs(addr).OutOfOrderSection(kind);
+		} else {
+			// if sections are allowed to repeat, then fast function assumption that
+			// indices are allocated before function is validated may be false
+			if (FastIntTuning.useFastFunctions) System.error("fast functions", "cannot allow repeat sections extension");
 		}
 		seen_sections[kind.code] = true;
 		seen_section = kind.tag;
@@ -546,6 +552,28 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 		}
 		var decl = readExportWithoutName();
 		module.exports.put(name, decl);
+
+		// assign functions
+		if (FastIntTuning.useFastFunctions && Strings.startsWith(name, "fast:") && FuncDecl.?(decl)) {
+			def func = FuncDecl.!(decl);
+			
+			if (func.fast_call_idx >= 0) {
+				System.error("fast functions", "attempt to re-export the same fast function");
+			} else if (func.imported()) {
+				System.error("fast functions", "attempt to declare imported function as fast");
+			}
+
+			// rule for assigning fast functions SLOT NUMBERS:
+			// - the first 39 fast functions get a slot
+			// - functions must fit in a 1-byte operand (< 128)
+			//   (note: rewriting depends on matching this minimal representation)
+			if (func.func_index < 128 && fast_calls < Opcodes.FAST_CALL_OPCODES - 1) {
+				func.fast_call_idx = fast_calls++;
+			}
+			// all declared fast functions added to module for FAST_CALL_N
+			func.is_declared_fast = true;
+			module.fast_funcs.put(func);
+		}
 	}
 	def readExportWithoutName() -> Decl {
 		var pt = decoder.pos;
