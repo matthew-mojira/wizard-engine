@@ -182,15 +182,17 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		it.dispatchLocalDecls(this);
 		pushFrameVars(func);
 
-		// manually set up first control entry and return merge state
-		// Its results go above the locals and frame variables if the final end has a probe, and to the
-		// bottom of the frame otherwise.
+		// manually set up first control entry and merge state
 		def results = sig.results;
 		def ctl = state.pushFuncBody(ValueTypes.NONE, results, end_label);
+
+		// check if the `end` in the function is probed
 		def end_probe = Instrumentation.getLocalProbe(module, func.func_index, func.cur_bytecode.length - 1);
 		if (end_probe != null) {
+			// if there is an end probe include locals and frame vars in the merge state
 			ctl.merge_state = state.getInMemoryMergeWithArgs(int.view(state.sp), results);
 		} else {
+			// same merge state set up as before
 			ctl.val_stack_top = 0;
 			def merge_state = Array<SpcVal>.new(results.length);
 			for (i < results.length) {
@@ -893,7 +895,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Push a RETURN control for the inlined callee's function body.
 		var end_label = masm.newLabel(callee_func.cur_bytecode.length);
 		var func_body_ctl = state.pushFuncBody(sig.params, sig.results, end_label);
-		// Its results go above the callee's locals if the final end has a probe, and to the callee's local base otherwise.
+
+		// if the end of this function is probed, move top of RETURN ctl stack entry above locals/frame variables
 		def end_probe = Instrumentation.getLocalProbe(module, func.func_index, func.cur_bytecode.length - 1);
 		func_body_ctl.val_stack_top = if(end_probe != null, state.sp, u32.view(new_local_base_sp));
 
@@ -1138,7 +1141,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			if (Trace.compiler) {
 				Trace.OUT.put2("    handler dest #%d recorded (handler=#%d)", dest_id, handler_id).ln();
 			}
-			handler_dest_info[dest_id] = SpcHandlerInfo(control.opcode == Opcode.RETURN.code && control.val_stack_top == 0, control.label,masm.newLabel(it.pc), control.merge_state);
+			handler_dest_info[dest_id] = SpcHandlerInfo(control.opcode == Opcode.RETURN.code && control.val_stack_top == 0, control.label, masm.newLabel(it.pc), control.merge_state);
 		}
 	}
 	// Records a handler dest per suspend clause, numbered in the table's suspend-first order.
