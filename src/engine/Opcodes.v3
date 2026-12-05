@@ -768,7 +768,8 @@ enum OpcodeAttribute {
 	CONSTANT,
 	EXTENDED_CONSTANT,
 	PROBE,
-	FAST_CALL
+	FAST_CALL,
+	FAST_ILLEGAL
 }
 // A 256-entry page for dealing with prefixed opcodes.
 class OpcodePage(prefix: byte) {
@@ -886,6 +887,13 @@ component Opcodes {
 		}
 		for (op in [Opcode.I32_ADD, Opcode.I32_SUB, Opcode.I32_MUL, Opcode.I64_ADD, Opcode.I64_SUB, Opcode.I64_MUL]) {
 			attributes[op.tag] |= OpcodeAttribute.EXTENDED_CONSTANT;
+		}
+		for (op in [Opcode.TRY, Opcode.CATCH, Opcode.CATCH_ALL, Opcode.DELEGATE, Opcode.TRY_TABLE,
+				Opcode.THROW, Opcode.RETHROW, Opcode.THROW_REF,
+				Opcode.RETURN_CALL, Opcode.RETURN_CALL_INDIRECT, Opcode.CALL_REF, Opcode.RETURN_CALL_REF,
+				Opcode.CONT_NEW, Opcode.CONT_BIND, Opcode.SUSPEND, Opcode.RESUME,
+				Opcode.RESUME_THROW, Opcode.RESUME_THROW_REF, Opcode.SWITCH]) {
+			attributes[op.tag] |= OpcodeAttribute.FAST_ILLEGAL;
 		}
 	}
 	def init(opcode: Opcode) {

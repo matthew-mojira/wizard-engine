@@ -245,6 +245,10 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 			var opcode = codeptr.read_opcode();
 			if (probe != null) probe(this, opcode_pos, opcode);
 			if (Trace.validation) { traceOpcode(); traceStack(true); }
+
+			if (!validatingInitExpr && func.is_declared_fast && Opcodes.attributes[opcode.tag].FAST_ILLEGAL) {
+				System.error("fast handlers", "attempt to use illegal instruction in handler body");
+			}
 			// FAST: Handle short operators (predictable direct branch)
 			if (Opcodes.attributes[opcode.tag].SHORT_OP) {
 				checkSignature(opcode.sig);
@@ -302,7 +306,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				}
 				TRY => {
 					if (!checkExtension(Extension.LEGACY_EH, opcode)) return;
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var pr = parser.readBlockType();
 					checkArgsAndPushControl(opcode, pr.0, pr.1);
 					ctl_top.sidetable_pos = ctlxfer.sidetable.length;
@@ -314,7 +317,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					if (ctl_top.start_opcode != Opcode.TRY.code && ctl_top.start_opcode != Opcode.CATCH.code) {
 						return err_atpc().MismatchedCatch();
 					}
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var range = startExHandler();
 					ctl_top.start_opcode = opcode.code;
 					ctl_top.delegate_pos = opcode_pos;
@@ -332,7 +334,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				}
 				THROW => {
 					if (!checkExtension(Extension.EXCEPTION_HANDLING | Extension.LEGACY_EH, opcode)) return;
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var tag = parser.readTagRef();
 					if (tag == null) return;
 					checkAndPopArgs(tag.fields);
@@ -340,7 +341,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				}
 				RETHROW => {
 					if (!checkExtension(Extension.LEGACY_EH, opcode)) return;
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var depth = parser.readLabel();
 					var target = getControl(depth);
 					var t = findExSlot(target), ex_slot = t.0, found = t.1;
@@ -354,7 +354,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				}
 				THROW_REF => {
 					if (!checkExtension(Extension.EXCEPTION_HANDLING, opcode)) return;
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					popE(ValueTypes.EXNREF);
 					setUnreachable();
 				}
@@ -468,7 +467,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				}
 				RETURN_CALL => {
 					if (!checkExtension(Extension.TAIL_CALL, opcode)) return;
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var func = parser.readFuncRef();
 					if (func == null) return;
 					checkAndPopArgs(func.sig.params);
@@ -477,7 +475,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				}
 				RETURN_CALL_INDIRECT => {
 					if (!checkExtension(Extension.TAIL_CALL, opcode)) return;
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var sig = parser.readSigRef();
 					var table = parser.readTableRef();
 					if (table == null) return;
@@ -490,7 +487,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				}
 				CALL_REF => {
 					if (!checkExtension(Extension.FUNCTION_REFERENCES, opcode)) return;
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var sig = parser.readSigRef();
 					if (sig == null) return;
 					popE(ValueTypes.Ref(true, sig)); // XXX: avoid allocation
@@ -498,7 +494,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				}
 				RETURN_CALL_REF => {
 					if (!checkExtension(Extension.FUNCTION_REFERENCES, opcode)) return;
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var sig = parser.readSigRef();
 					if (sig == null) return;
 					popE(ValueTypes.Ref(true, sig)); // XXX: avoid allocation
@@ -509,7 +504,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				DELEGATE => {
 					if (!checkExtension(Extension.LEGACY_EH, opcode)) return;
 					if (ctl_top.start_opcode != Opcode.TRY.code) return err_atpc().MismatchedDelegate();
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var range = startExHandler();
 					var depth = parser.readLabel();
 					var target = getControl(depth + 1);
@@ -528,7 +522,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					if (ctl_top.start_opcode != Opcode.TRY.code && ctl_top.start_opcode != Opcode.CATCH.code) {
 						return err_atpc().MismatchedCatch();
 					}
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					ctl_top.start_opcode = opcode.code;
 					ctl_top.delegate_pos = opcode_pos;
 					var range = startExHandler();
@@ -561,7 +554,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					pushTypes(at);
 				}
 				TRY_TABLE => {
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var pr = parser.readBlockType();
 					var catches = parser.readCatches();
 					var catches_index = handler_dest_map.length;
@@ -1272,14 +1264,12 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				I64_ATOMIC_RMW16_CMPXCHG_U	=> check_MEMARG(opcode, 2);
 				I64_ATOMIC_RMW32_CMPXCHG_U	=> check_MEMARG(opcode, 4);
 				CONT_NEW => {
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var cont_decl = parser.readCont();
 					if (cont_decl == null) return;
 					popE(ValueTypes.Ref(true, cont_decl.sig));
 					val_stack.push(ValueTypes.Ref(false, cont_decl));
 				}
 				CONT_BIND => {
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var input_cont = parser.readCont();
 					if (input_cont == null) return;
 					var output_cont = parser.readCont();
@@ -1314,7 +1304,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					val_stack.push(ValueTypes.Ref(false, output_cont));
 				}
 				SUSPEND => {
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var tag = parser.readTagRef();
 					if (tag == null) return;
 					var tag_sig = getTagSig(tag);
@@ -1322,7 +1311,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					checkSignature(SigDecl.!(tag_sig));
 				}
 				RESUME => {
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var ct = parser.readCont();
 					if (ct == null) return;
 					var handlers = parser.readSuspensionHandlers();
@@ -1337,7 +1325,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					if (r.length > 0) pushTypes(r);
 				}
 				RESUME_THROW => {
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var ct = parser.readCont();
 					if (ct == null) return;
 					var thrown_tag = parser.readTagRef();
@@ -1354,7 +1341,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					if (ct.sig.results.length > 0) pushTypes(ct.sig.results);
 				}
 				RESUME_THROW_REF => {
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var ct = parser.readCont();
 					if (ct == null) return;
 					var handlers = parser.readSuspensionHandlers();
@@ -1369,7 +1355,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					if (ct.sig.results.length > 0) pushTypes(ct.sig.results);
 				}
 				SWITCH => {
-					if (func.is_declared_fast) System.error("fast handlers", "attempt to use illegal instruction in handler body");
 					var ct1 = parser.readCont();
 					if (ct1 == null) return;
 					var tag = parser.readTagRef();
