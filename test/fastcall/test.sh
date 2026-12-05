@@ -8,6 +8,8 @@ while [ -h "$SOURCE" ]; do
 done
 HERE="$( cd -P "$( dirname "$SOURCE" )" >/dev/null 2>&1 && pwd )"
 
+TEST_MODE=${TEST_MODE:-int}
+
 . $HERE/../common.sh fastcall
 
 make_wizeng || exit $?

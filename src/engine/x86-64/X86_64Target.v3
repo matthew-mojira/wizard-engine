@@ -501,6 +501,7 @@ class X86_64DynamicStrategy extends X86_64SpcStrategy {
 	// Called after a module is parsed.
 	def onModuleFinish(module: Module, size: u32, err: ErrorGen) {
 		installStubForModule(module, X86_64Spc.setTierUpFor);
+		// TODO implement tier-up for fast functions
 		disableLazyNameDecodingDuringGC(module);
 		if (Debug.runtime) {
 			for (i < module.functions.length) {
