@@ -1232,6 +1232,8 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 		for (reg in X86_64MasmRegs.FAST_IVARS) {
 			if (regAlloc.hasAssignment(reg, IVAR_SLOT)) continue;
 			allocFixed(ValueKind.REF, reg, u32.!(IVAR_SLOT));
+			// vsp already holds the value computed by the epilogue
+			if (reg == INT.vsp) continue;
 			// FIXME curpc restored without check of stacktrace option
 			if (reg != INT.dispatch) mmasm.emit_restore_ivar(reg);
 			else if (!FeatureDisable.globalProbes) mmasm.emit_load_dispatch_table_reg(reg);

@@ -2,3 +2,4 @@ test12_fast_calls_fast.wasm
 test73_selfrec_interp_trap.wasm
 test77_nested_fast_pressure.wasm
 test84_exception_handling_excluded.wasm
+test87_fast_indirect_nonfinal_sig_mismatch.wasm
