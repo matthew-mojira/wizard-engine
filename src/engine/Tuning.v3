@@ -73,6 +73,7 @@ component SpcTuning {
 	var inlineGcBump = true;		// allocate GC objects with inline bump-pointer allocation
 	var hardwareNullChecks = false;		// check for null GC references with hardware faults
 	var disableMemoryBoundsChecks = false; // unsafe! don't emit bounds checks
+	def profileFastFunctions = true;	// perform path profiling of fast functions (only from FAST_CALL)
 }
 
 // Tuning settings for stack-switching (have no effect on correctness).

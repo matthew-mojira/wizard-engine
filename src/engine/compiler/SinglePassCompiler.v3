@@ -128,6 +128,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	// Emits inline code for GC object accesses, if the object model supports it.
 	def omc = ObjectModelCompilers.instance;
 
+	// fast function path profiling
+	var path_profile: PathProfile;
+	var profiling_blocks: Array<PathProfilingBlock>;
+
 	new() {
 		masm.unimplemented = unsupported;
 		masm.newTrapLabel = newTrapLabel; // trap labels are per-pc
@@ -157,6 +161,19 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		osr_state = null;
 		handler_dest_info.clear();
 		handler_dest_info.resize(func.handlers.handler_dests.length);
+
+		if (fast && SpcTuning.profileFastFunctions) {
+			path_profile = PathProfile.new(func);
+			if (!path_profile.success) {
+				// FIXME make it more robust, including functions with back-edges
+				System.error("SPC", "failed to path profile fast function");
+			}
+
+			profiling_blocks = Array.new(func.orig_bytecode.length);
+			path_profile.entry.dfs(fun (b: PathProfilingBlock) {
+				if (b.last_instr_pc >= 0 && b.instrumented()) profiling_blocks[b.last_instr_pc] = b;
+			}, null, null);
+		}
 
 		// Reset frame state
 		this.module = null;
