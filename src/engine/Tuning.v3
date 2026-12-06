@@ -41,7 +41,6 @@ component FastIntTuning {
 	def inlineGlobalAccess = true;	// enable inline access of (primitive) globals
 	def stealFlagBitForMemory64 = true;	// use a bit in the memarg flags for memory64
 	def whammProbeTrampolineNumPages = 1024;
-	var useFastFunctions = false;		// treat functions exported with `fast:` in the name as fast functions
 }
 
 // Tuning settings for the single-pass compiler that have no effect on correctness.
@@ -63,7 +62,6 @@ component SpcTuning {
 	var maxInlineBytecodeSize = 100;	// max bytecode size to inline
 	var maxInlineParams = 10;		// max parameters to inline
 	var maxInlineDepth = 0;			// max inlining nesting depth for regular (non-fast) functions
-	var maxFastInlineDepth = 0;		// max inlining nesting depth for fast functions
 	def probeCallFreesRegs = true;		// probe calls frees registers in abstract state
 	def runtimeCallFreesRegs = true;	// runtime calls frees registers in abstract state
 	var intrinsifyMemoryProbes = true;
@@ -73,7 +71,15 @@ component SpcTuning {
 	var inlineGcBump = true;		// allocate GC objects with inline bump-pointer allocation
 	var hardwareNullChecks = false;		// check for null GC references with hardware faults
 	var disableMemoryBoundsChecks = false; // unsafe! don't emit bounds checks
+}
+
+// Tuning settings for fast handlers.
+component FastHandlerTuning {
+	var useFastFunctions = false;		// treat functions exported with `fast:` in the name as fast functions
+	def replaceCallStatically = false;	// replace call with fast_call in static module code
 	def profileFastFunctions = true;	// perform path profiling of fast functions (only from FAST_CALL)
+	var maxFastInlineDepth = 0;		// max inlining nesting depth for fast functions
+	def fastCallMaxIndex = 128;		// limit for the func_id of functions that can be reserved as fast functions
 }
 
 // Tuning settings for stack-switching (have no effect on correctness).
