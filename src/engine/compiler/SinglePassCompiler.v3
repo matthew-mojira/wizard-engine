@@ -3096,7 +3096,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		if (Trace.compiler) OUT.put1("    inline func #%d? ", func.func_index);
 
 		if (func.imp != null) return no("imported");
-		def max_depth = if(fast, SpcTuning.maxFastInlineDepth, SpcTuning.maxInlineDepth);
+		def max_depth = if(fast, FastHandlerTuning.maxFastInlineDepth, SpcTuning.maxInlineDepth);
 		if (inlineDepth() >= max_depth) return no("max inline depth exceeded");
 		if (func.orig_bytecode.length > SpcTuning.maxInlineBytecodeSize) return no("func too large");
 		if (func.sig.params.length > SpcTuning.maxInlineParams) return no("too many parameters");

@@ -141,7 +141,7 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 		} else {
 			// if sections are allowed to repeat, then fast function assumption that
 			// indices are allocated before function is validated may be false
-			if (FastIntTuning.useFastFunctions && (seen_sections[kind.code] || kind.tag < seen_section))
+			if (FastHandlerTuning.useFastFunctions && (seen_sections[kind.code] || kind.tag < seen_section))
 				System.error("fast functions", "cannot allow repeat sections extension");
 		}
 		seen_sections[kind.code] = true;
@@ -555,7 +555,7 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 		module.exports.put(name, decl);
 
 		// assign functions
-		if (FastIntTuning.useFastFunctions && Strings.startsWith(name, "fast:") && FuncDecl.?(decl)) {
+		if (FastHandlerTuning.useFastFunctions && Strings.startsWith(name, "fast:") && FuncDecl.?(decl)) {
 			def func = FuncDecl.!(decl);
 			
 			if (func.is_declared_fast) {
@@ -568,7 +568,7 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 			// - the first 39 fast functions get a slot
 			// - functions must fit in a 1-byte operand (< 128)
 			//   (note: rewriting depends on matching this minimal representation)
-			if (func.func_index < 128 && fast_calls < Opcodes.FAST_CALL_OPCODES - 1) {
+			if (func.func_index < FastHandlerTuning.fastCallMaxIndex && fast_calls < Opcodes.FAST_CALL_OPCODES - 1) {
 				func.fast_call_idx = fast_calls++;
 			}
 			// all declared fast functions added to module for FAST_CALL_N

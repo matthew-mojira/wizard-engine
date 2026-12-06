@@ -14,7 +14,7 @@ component EngineOptions {
 	def DISABLE_STACK_TAG_CHECKS = group.newBoolOption("disable-stack-tag-checks", StackTuning.disableTagChecks, "Unsafe! Assume one tag per module; suspend/switch match the first handler (for performance testing only).")
 		.onSet(fun v => void(StackTuning.disableTagChecks = v));
 	def FAST_FUNCTIONS = group.newBoolOption("fast-functions", false, "Treat functions exported with `fast:` in the name as fast functions.")
-		.onSet(fun v => void(FastIntTuning.useFastFunctions = v));
+		.onSet(fun v => void(FastHandlerTuning.useFastFunctions = v));
 	def X_ = OptionsRegistry.addParseFunc(parse);
 
 	def parse(arg: string, err: ErrorGen) -> bool {

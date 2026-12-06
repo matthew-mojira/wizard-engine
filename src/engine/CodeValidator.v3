@@ -447,7 +447,7 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 					checkSignature(func.sig);
 
 					// if the target is a fast handler, replace this call with the appropriate FAST_CALL instrunction
-					if (func.is_declared_fast) { // XXX should check FastIntTuning but that field being true implies this is
+					if (func.is_declared_fast) { // XXX should check FastHandlerTuning but that field being true implies this is
 						// minimal representation and assigned: replace directly with numbered FAST_CALL instr
 						if (func.fast_call_idx >= 0 && codeptr.pos - opcode_pos == 2) { 
 							codeptr.data[opcode_pos] = Opcodes.indexToFastCall(func.fast_call_idx).code;
