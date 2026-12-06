@@ -95,6 +95,8 @@ component Sidetables {
 			BR_ON_CAST =>		size = Sidetable_BrEntry.size;
 			BR_ON_CAST_FAIL =>	size = Sidetable_BrEntry.size;
 			_ => ;
+			// XXX FAST_CALL uses sidetable but increment is never executed in the interpreter
+			// and is also iterated as INVALID opcode here anyway
 		}
 		return size;
 	}
@@ -195,6 +197,13 @@ layout Sidetable_StructFieldAccess {
 	+0	struct_access_kind:	StructAccessKind;
 	+1	field_offset:		u24;
 	=4; // XXX: cache the immediate length as well?
+}
+
+// Entries for storing information for path profiling on FAST_CALL instructions.
+// XXX only inserted if path profiling on fast functions is enabled
+layout Sidetable_FastCall {
+	+0	call_site_index:	i32;
+	=16;
 }
 
 // Memory accesses are classified by how complex it is to decode them and properties of the

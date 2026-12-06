@@ -1189,6 +1189,11 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 		// FAST_CALL_N computes ip and curpc itself and enters here
 		// save the registers computed above to the frame
 		masm.emit_save_ivar(INT.ip);
+		if (FastHandlerTuning.profileFastFunctions) {
+			// get call site index from the sidetable for the FAST_CALL that got us here
+			masm.emit_mov_r_m(ValueKind.I32, xenv.scratch, MasmAddr(INT.stp, Sidetable_FastCall.call_site_index.offset));
+			masm.emit_addw_r_i(INT.stp, Sidetable_FastCall.size);
+		}
 		masm.emit_save_ivar(INT.stp);
 		if (!FeatureDisable.stacktraces) masm.emit_save_ivar(INT.curpc);
 		allocIVars();

@@ -185,9 +185,22 @@ class FuncDecl(sig_index: int) extends Decl {
 	var tierup_trigger: int = int.max;
 	var handlers = FuncHandlerInfo.new();
 
+	// fast handler stuff
 	var fast_target_code: TargetCode;  // addr for FAST_CALL_N only
 	var is_declared_fast: bool = false;
 	var fast_call_idx: int = -1;
+
+	var call_site_var = -1; // index of frame variable holding call site index
+	var path_profile: PathProfile;
+	def counts: Vector<Array<int>> = Vector.new();
+	def callers: Vector<(FuncDecl, int)> = Vector.new();
+
+	def registerFastCaller(func: FuncDecl, pc: int) -> int {
+		counts.put(Array.new(path_profile.numPaths + path_profile.selfLoops.length));
+		def i = callers.length;
+		callers.put(func, pc);
+		return i;
+	}
 
 	def render(names: NameSection, buf: StringBuilder) -> StringBuilder {
 		var name = if (names != null, names.getFuncName(func_index));
