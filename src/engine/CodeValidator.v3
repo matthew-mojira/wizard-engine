@@ -453,7 +453,9 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 							codeptr.data[opcode_pos] = Opcodes.indexToFastCall(func.fast_call_idx).code;
 						} else {
 							codeptr.data[opcode_pos] = InternalOpcode.FAST_CALL_N.code;
+							Metrics.fast_calls_replaced_n.val++;
 						}
+						Metrics.fast_calls_replaced.val++;
 					}
 				}
 				CALL_INDIRECT => {

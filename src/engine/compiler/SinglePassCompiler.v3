@@ -136,7 +136,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def gen(module: Module, func: FuncDecl, err: ErrorGen) -> bool {
 		this.osr_pc = -1;
 		this.err = err;
-		return Metrics.spc_time_us.run(gen0, (module, func));
+		def before_us = Metrics.spc_time_us.val;
+		def ok = Metrics.spc_time_us.run(gen0, (module, func));
+		if (fast) Metrics.fast_time_us.val += Metrics.spc_time_us.val - before_us;
+		return ok;
 	}
 	def genOsr(module: Module, func: FuncDecl, pc: int, err: ErrorGen) -> MasmLabel {
 		this.osr_pc = pc;
@@ -288,6 +291,11 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			Metrics.spc_code_bytes.val += (masm.curCodeBytes() - before_code_bytes);
 			Metrics.spc_data_bytes.val += (masm.curDataBytes() - before_data_bytes);
 			Metrics.spc_functions.val++;
+			if (fast) {
+				Metrics.fast_in_bytes.val += u32.view(func.orig_bytecode.length);
+				Metrics.fast_code_bytes.val += (masm.curCodeBytes() - before_code_bytes);
+				Metrics.fast_spc_data_bytes.val += (masm.curDataBytes() - before_data_bytes);
+			}
 		}
 		return success;
 	}

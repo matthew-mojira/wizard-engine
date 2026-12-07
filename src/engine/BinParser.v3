@@ -570,9 +570,11 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 			//   (note: rewriting depends on matching this minimal representation)
 			if (func.func_index < FastHandlerTuning.fastCallMaxIndex && fast_calls < Opcodes.FAST_CALL_OPCODES - 1) {
 				func.fast_call_idx = fast_calls++;
+				Metrics.fast_num_assigned.val++;
 			}
 			// all declared fast functions added to module for FAST_CALL_N
 			func.is_declared_fast = true;
+			Metrics.fast_num_functions.val++;
 			module.fast_funcs.put(func);
 		}
 	}

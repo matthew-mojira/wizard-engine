@@ -1,0 +1,4 @@
+fast:num_functions       : 3         functions
+fast:num_assigned        : 3         functions
+fast:calls_replaced      : 7         calls
+fast:calls_replaced_n    : 0         calls

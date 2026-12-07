@@ -1,1 +1,1 @@
---fast-functions=true --fast-inline-max-depth=0
+--fast-functions=true --fast-inline-max-depth=0 --metrics=fast:num_* --metrics=fast:calls_replaced*
