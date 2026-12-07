@@ -76,7 +76,7 @@ component SpcTuning {
 // Tuning settings for fast handlers.
 component FastHandlerTuning {
 	var useFastFunctions = false;		// treat functions exported with `fast:` in the name as fast functions
-	def replaceCallStatically = false;	// replace call with fast_call in static module code
+	def replaceCallStatically = true;	// replace call with fast_call in static module code
 	def profileFastFunctions = true;	// perform path profiling of fast functions (only from FAST_CALL)
 	var maxFastInlineDepth = 0;		// max inlining nesting depth for fast functions
 	def fastCallMaxIndex = 128;		// limit for the func_id of functions that can be reserved as fast functions
