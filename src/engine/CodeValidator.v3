@@ -463,15 +463,17 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 							codeptr.data[opcode_pos] = fast_opcode.code;
 							Metrics.fast_calls_replaced.val++;
 
+							var caller_index: int;
 							if (FastHandlerTuning.profileFastFunctions) {
 								// register the call site index to the fast function and put in sidetable
-								def index = func.registerFastCaller(this.func, opcode_pos);
-								ctlxfer.sidetable.put(index).put(0).put(0).put(0);
+								caller_index = func.registerFastCaller(this.func, opcode_pos);
+								ctlxfer.sidetable.put(caller_index).put(0).put(0).put(0);
 							}
 
 							if (Trace.fast) {
 								OUT.put2("func #%d +%d: ", this.func.func_index, opcode_pos);
 								OUT.put2("call func #%d => %s", func.func_index, fast_opcode.mnemonic);
+								if (FastHandlerTuning.profileFastFunctions) OUT.put1(" [%d]", caller_index);
 								if (fast_opcode == InternalOpcode.FAST_CALL_N) {
 									if (func.fast_call_idx < 0) OUT.puts(" (not assigned)");
 									else OUT.puts(" (index not 1 byte)");
