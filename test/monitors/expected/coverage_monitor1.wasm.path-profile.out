@@ -1,4 +1,5 @@
-func #1
+func #1:
+  CFG:
   block 111 ENTRY
     -> 106 val=0
   block 106 +1 ... 5
@@ -13,12 +14,16 @@ func #1
   block 112 EXIT
   block 108 +5 ... 8
     -> 110 val=0 inc=1
-  caller #0 +30
-    counts[1] = 1
+  paths: 2
+ func_id pc 1
+--------------
+  engine  - 0
+       0 30 1
   counts:
     [0] = 0	path: ENTRY +1 +8 +9 +10 EXIT
     [1] = 1	path: ENTRY +1 +5 +9 +10 EXIT
-func #2
+func #2:
+  CFG:
   block 117 ENTRY
     -> 113 val=0
   block 113 +1 ... 5
@@ -32,17 +37,25 @@ func #2
   block 114 +11 ... 12
     -> 118 EXIT val=0 inc=0
   block 118 EXIT
-  caller #0 +36
-    counts[1] = 1
+  paths: 3
+ func_id pc 1
+--------------
+  engine  - 0
+       0 36 1
   counts:
     [0] = 0	path: ENTRY +1 +5 +10 +11 EXIT
     [1] = 1	path: ENTRY +1 +5 +11 EXIT
     [2] = 0	path: ENTRY +1 +11 EXIT
-func #3
+func #3:
+  CFG:
   block 121 ENTRY
     -> 120 val=0
   block 120 +1 ... 2
     -> 122 EXIT val=0 inc=0
   block 122 EXIT
+  paths: 1
+ func_id pc
+------------
+  engine  -
   counts:
     [0] = 0	path: ENTRY +1 EXIT
