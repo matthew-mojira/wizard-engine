@@ -568,10 +568,20 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 			// - the first 39 fast functions get a slot
 			// - functions must fit in a 1-byte operand (< 128)
 			//   (note: rewriting depends on matching this minimal representation)
+			if (Trace.fast) Trace.OUT.put2("\"%s\" (func #%d) => ", name, func.func_index);
 			if (func.func_index < FastHandlerTuning.fastCallMaxIndex && fast_calls < Opcodes.FAST_CALL_OPCODES - 1) {
 				func.fast_call_idx = fast_calls++;
 				Metrics.fast_num_assigned.val++;
+				if (Trace.fast) {
+					def opcode = Opcodes.indexToFastCall(func.fast_call_idx);
+					Trace.OUT.puts(opcode.mnemonic);
+				}
+			} else if (Trace.fast) {
+				Trace.OUT.puts("not assigned ");
+				if (func.func_index >= FastHandlerTuning.fastCallMaxIndex) Trace.OUT.puts("(too big func index)");
+				else Trace.OUT.puts("(no more opcodes)");
 			}
+			if (Trace.fast) Trace.OUT.ln();
 			// all declared fast functions added to module for FAST_CALL_N
 			func.is_declared_fast = true;
 			Metrics.fast_num_functions.val++;

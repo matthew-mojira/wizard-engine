@@ -17,7 +17,8 @@ enum TraceOption(ch: byte, help: string) {
 	stack('y', "stacks"),
 	exception('x', "exceptions"),
 	linking('l', "linking"),
-	whamm('w', "whamm monitoring")
+	whamm('w', "whamm monitoring"),
+	fast('f', "fast functions")
 }
 
 // Parses and updates trace options based on arguments.
@@ -112,6 +113,7 @@ component TraceOptions {
 			exception => Trace.exception = true;
 			linking => Trace.linking = true;
 			whamm => Trace.whamm = true;
+			fast => Trace.fast = true;
 		}
 	}
 	def printHelp(out: TraceBuilder) {

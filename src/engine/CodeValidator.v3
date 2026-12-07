@@ -451,14 +451,27 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 						// whether function is added with JIT interface
 						def dynamic = this.func.func_index >= module.functions.length;
 						if (dynamic || FastHandlerTuning.replaceCallStatically) {
-							// minimal representation and assigned: replace directly with numbered FAST_CALL instr
+							// decide which opcode to add
+							var fast_opcode: InternalOpcode;
 							if (func.fast_call_idx >= 0 && codeptr.pos - opcode_pos == 2) {
-								codeptr.data[opcode_pos] = Opcodes.indexToFastCall(func.fast_call_idx).code;
+								// minimal representation and assigned: replace directly with numbered FAST_CALL instr
+								fast_opcode = Opcodes.indexToFastCall(func.fast_call_idx);
 							} else {
-								codeptr.data[opcode_pos] = InternalOpcode.FAST_CALL_N.code;
+								fast_opcode = InternalOpcode.FAST_CALL_N;
 								Metrics.fast_calls_replaced_n.val++;
 							}
+							codeptr.data[opcode_pos] = fast_opcode.code;
 							Metrics.fast_calls_replaced.val++;
+
+							if (Trace.fast) {
+								OUT.put2("func #%d +%d: ", this.func.func_index, opcode_pos);
+								OUT.put2("call func #%d => %s", func.func_index, fast_opcode.mnemonic);
+								if (fast_opcode == InternalOpcode.FAST_CALL_N) {
+									if (func.fast_call_idx < 0) OUT.puts(" (not assigned)");
+									else OUT.puts(" (index not 1 byte)");
+								}
+								OUT.ln();
+							}
 						}
 					}
 				}
