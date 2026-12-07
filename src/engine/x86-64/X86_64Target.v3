@@ -271,7 +271,7 @@ class X86_64ExecutionStrategy extends ExecutionStrategy {
 			var start = w.atEnd().pos;
 			var compiled = compiler.gen(module, f, err); // no JIT filter
 			if (compiled) bounds[i] = (start, w.end());
-			else bounds[i] = (-1, -1);
+			else System.error("fast functions", err.error_msg);
 		}
 
 		// copy and map code
@@ -295,10 +295,6 @@ class X86_64ExecutionStrategy extends ExecutionStrategy {
 				var addr = mapping.range.start;
 				var f = module.functions[i];
 				Target.setFastTargetCode(f, addr + b.0, addr + b.1);
-			} else {
-				var f = module.functions[i];
-				if (Trace.compiler) Trace.OUT.put1("func[%d] initial compile failed", f.func_index).ln();
-				// no interpreter fallback!
 			}
 		}
 

@@ -1,1 +1,1 @@
---ext:gc --fast-functions=true
+--ext:gc --fast-functions=true --metrics=fast:num_* --metrics=fast:calls_replaced*

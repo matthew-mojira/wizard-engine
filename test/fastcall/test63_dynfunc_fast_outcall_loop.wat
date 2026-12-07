@@ -2,7 +2,7 @@
 ;; makes an out-call to a non-fast function with its own control flow.
 ;; br_if and br inside the loop must have correct stp after every fast call.
 ;;
-;; Func index layout: 0=new_func, 1=fast:inc_via_call, 2=slow_inc, 3=main
+;; Func index layout: 0=new_func, 1=slow_inc, 2=fast:inc_via_call, 3=main
 ;;
 ;; Dynamic function body (1 local):
 ;;   \01\01\7F            = 1 local of type i32
@@ -11,7 +11,7 @@
 ;;   \03\40               =   loop
 ;;   \20\01 \41\0A \4E    =     local.get 1, i32.const 10, i32.ge_s
 ;;   \0D\01               =     br_if 1  (exit if v >= 10)
-;;   \20\01 \10\01 \21\01 =     local.get 1, call 1 (fast:inc_via_call), local.set 1
+;;   \20\01 \10\02 \21\01 =     local.get 1, call 2 (fast:inc_via_call), local.set 1
 ;;   \0C\00               =     br 0  (loop back)
 ;;   \0B \0B              =   end loop, end block
 ;;   \20\01 \0B           = local.get 1, end
