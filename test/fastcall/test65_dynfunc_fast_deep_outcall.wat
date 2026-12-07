@@ -3,12 +3,12 @@
 ;; This maximizes the chance that m_ip or m_stp in the dynamic function's frame
 ;; gets clobbered by the deep call chain before the fast handler returns.
 ;;
-;; Func layout: 0=new_func, 1=fast:run, 2=depth2, 3=depth1, 4=main
+;; Func layout: 0=new_func, 1=depth2, 2=depth1, 3=fast:run, 4=main
 ;; fast:run -> depth1(n) -> depth2(n) -> loop summing
 ;;
 ;; Dynamic body (type 1 = ii->i, 0 locals):
 ;;   if flag: return value; else: call fast:run(value)
-;;   \00 \20\01 \04\7F \20\00 \05 \20\00 \10\01 \0B \0B
+;;   \00 \20\01 \04\7F \20\00 \05 \20\00 \10\03 \0B \0B
 (module
   (type $t_i_i  (func (param i32) (result i32)))
   (type $t_ii_i (func (param i32 i32) (result i32)))

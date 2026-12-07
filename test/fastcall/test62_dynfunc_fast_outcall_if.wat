@@ -2,14 +2,14 @@
 ;; to a regular (non-fast) Wasm function. After the fast call returns, the dynamic
 ;; function branches (if/else) on the result. stp must survive the entire sequence.
 ;;
-;; Func index layout: 0=new_func, 1=fast:double_via_call, 2=slow_double, 3=main
+;; Func index layout: 0=new_func, 1=slow_double, 2=fast:double_via_call, 3=main
 ;; fast:double_via_call calls slow_double (a regular call = out-call from SPC)
 ;;
-;; Dynamic function type 0: (i32 i32) -> i32
+;; Dynamic function type 1: (i32 i32) -> i32
 ;;   if flag: return value; else: return fast:double_via_call(value)
 ;;
 ;; Body (0 locals):
-;;   \00 \20\01 \04\7F \20\00 \05 \20\00 \10\01 \0B \0B
+;;   \00 \20\01 \04\7F \20\00 \05 \20\00 \10\02 \0B \0B
 (module
   (type $t_i_i  (func (param i32) (result i32)))
   (type $t_ii_i (func (param i32 i32) (result i32)))
@@ -38,7 +38,7 @@
     (local $slot i32)
     (local $acc i32)
 
-    ;; create: type=0 (ii->i), ptr=0, len=14
+    ;; create: type=1 (ii->i), ptr=0, len=14
     (call $new_func (i32.const 1) (i32.const 0) (i32.const 14))
     local.set $slot
 

@@ -3,13 +3,13 @@
 ;; The out-callee is large/complex to maximize stp movement during the out-call.
 ;; After the fast call, the dynamic function branches (if/else) -- stp must be correct.
 ;;
-;; Func index layout: 0=new_func, 1=fast:compute, 2=slow_sum, 3=main
+;; Func index layout: 0=new_func, 1=slow_sum, 2=fast:compute, 3=main
 ;; slow_sum(n): sums 0..n-1, has a loop+br_if (lots of stp movement)
 ;; fast:compute calls slow_sum
 ;;
 ;; Dynamic function body (0 locals): if flag, return value; else call fast:compute(value)
-;;   \00 \20\01 \04\7F \20\00 \05 \20\00 \10\01 \0B \0B
-;; (fast:compute is func index 1)
+;;   \00 \20\01 \04\7F \20\00 \05 \20\00 \10\02 \0B \0B
+;; (fast:compute is func index 2)
 (module
   (type $t_i_i  (func (param i32) (result i32)))
   (type $t_ii_i (func (param i32 i32) (result i32)))
@@ -33,9 +33,9 @@
     call $slow_sum)
 
   (memory (export "memory") 1)
-  ;; body bytes: \00 \20\01 \04\7F \20\00 \05 \20\00 \10\01 \0B \0B  (14 bytes)
-  ;; fast:compute is func index 1
-  (data (i32.const 0) "\00\20\01\04\7F\20\00\05\20\00\10\01\0B\0B")
+  ;; body bytes: \00 \20\01 \04\7F \20\00 \05 \20\00 \10\02 \0B \0B  (14 bytes)
+  ;; fast:compute is func index 2
+  (data (i32.const 0) "\00\20\01\04\7F\20\00\05\20\00\10\02\0B\0B")
 
   (table (export "table") 0 funcref)
 
