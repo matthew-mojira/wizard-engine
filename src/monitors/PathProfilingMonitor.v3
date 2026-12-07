@@ -36,25 +36,11 @@ class PathProfilingMonitor extends Monitor {
 		for (j < entries.length) {
 			def entry = entries[j];
 			def profile = entry.profile;
-			out.put1("func %q", entry.func.render(entry.module.names, _)).ln();
+			out.put1("func %q:", entry.func.render(entry.module.names, _)).ln();
+			out.puts("  CFG:").ln();
 			profile.printCfg(out);
-			// iterate over call sites of this function
-			for (s < entry.sites.length) {
-				def site = entry.sites[s];
-				def counts = entry.counts[s];
-
-				// skip call sites with path count 0 (when?)
-				var hit = false;
-				for (c in counts) if (c > 0) hit = true;
-				if (!hit) continue;
-
-				if (site.0 == null) out.puts("  caller engine");
-				else out.put2("  caller %q +%d", site.0.render(entry.module.names, _), site.1);
-				out.ln();
-				for (k < profile.numPaths) {
-					if (counts[k] > 0) out.put2("    counts[%d] = %d", k, counts[k]).ln();
-				}
-			}
+			out.put1("  paths: %d", profile.numPaths).ln();
+			entry.putTable(out);
 			// each path number with the route it denotes, so counts[k] can be read back to a route
 			out.puts("  counts:").ln();
 			for (k < profile.numPaths) {

@@ -139,4 +139,55 @@ class PathCountsProbe(module: Module, func: FuncDecl, profile: PathProfile) exte
 		for (i < counts.length) sum += counts[i][path];
 		return sum;
 	}
+	// Prints a table of the counts of every call site for each path that ran.
+	def putTable(out: TraceBuilder) {
+		def ran = Vector<int>.new();
+		for (k < profile.numPaths) {
+			if (total(k) > 0) ran.put(k);
+		}
+		def table = callSiteTable(ran);
+		def C = table.cells;
+		table.putTableHeader(out);
+		for (s < sites.length) {
+			def site = sites[s];
+			def row = counts[s];
+			if (site.0 == null) {
+				C[0].puts("engine");
+				C[1].puts("-");
+			} else {
+				C[0].putd(site.0.func_index);
+				C[1].putd(site.1);
+			}
+			for (j < ran.length) C[j + 2].putd(row[ran[j]]);
+			table.putTableRow(out);
+		}
+	}
+	// Returns an empty table with columns for the call site and each path in {ran}.
+	private def callSiteTable(ran: Vector<int>) -> TraceTable {
+		def cols = ran.length + 2;
+		def names = Array<string>.new(cols);
+		def widths = Array<int>.new(cols);
+		names[0] = "func_id";
+		names[1] = "pc";
+		for (j < ran.length) names[j + 2] = Strings.format1("%d", ran[j]);
+		for (i < cols) widths[i] = names[i].length;
+		def sb = StringBuilder.new();
+		for (s < sites.length) {
+			def site = sites[s];
+			def row = counts[s];
+			if (site.0 != null) {
+				sb.reset().putd(site.0.func_index);
+				if (sb.length > widths[0]) widths[0] = sb.length;
+				sb.reset().putd(site.1);
+				if (sb.length > widths[1]) widths[1] = sb.length;
+			}
+			for (j < ran.length) {
+				sb.reset().putd(row[ran[j]]);
+				if (sb.length > widths[j + 2]) widths[j + 2] = sb.length;
+			}
+		}
+		def table = TraceTable.new(names);
+		for (i < cols) table.cells[i].set(byte.!(widths[i]), Justification.RIGHT, Color.NONE);
+		return table;
+	}
 }

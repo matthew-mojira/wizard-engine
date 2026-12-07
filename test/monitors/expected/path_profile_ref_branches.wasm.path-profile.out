@@ -1,4 +1,5 @@
-func "on_null"
+func "on_null":
+  CFG:
   block 104 ENTRY
     -> 100 val=0
   block 100 +1 ... 7
@@ -11,16 +12,18 @@ func "on_null"
     -> 101 val=0
   block 101 +14 ... 15
     -> 105 EXIT val=0 inc=1
-  caller #4 +3
-    counts[1] = 1
-  caller #4 +11
-    counts[0] = 1
-  caller #4 +19
-    counts[0] = 1
+  paths: 2
+ func_id pc 0 1
+----------------
+  engine  - 0 0
+       4  3 0 1
+       4 11 1 0
+       4 19 1 0
   counts:
     [0] = 2	path: ENTRY +1 +7 EXIT
     [1] = 1	path: ENTRY +1 +11 +14 EXIT
-func "on_non_null"
+func "on_non_null":
+  CFG:
   block 110 ENTRY
     -> 106 val=0
   block 106 +1 ... 7
@@ -33,16 +36,18 @@ func "on_non_null"
     -> 107 val=0
   block 107 +14 ... 15
     -> 111 EXIT val=0 inc=1
-  caller #4 +24
-    counts[0] = 1
-  caller #4 +32
-    counts[1] = 1
-  caller #4 +40
-    counts[1] = 1
+  paths: 2
+ func_id pc 0 1
+----------------
+  engine  - 0 0
+       4 24 1 0
+       4 32 0 1
+       4 40 0 1
   counts:
     [0] = 1	path: ENTRY +1 +7 EXIT
     [1] = 2	path: ENTRY +1 +10 +14 EXIT
-func "on_cast"
+func "on_cast":
+  CFG:
   block 116 ENTRY
     -> 112 val=0
   block 112 +1 ... 12
@@ -55,16 +60,18 @@ func "on_cast"
     -> 113 val=0
   block 113 +20 ... 21
     -> 117 EXIT val=0 inc=1
-  caller #4 +45
-    counts[0] = 1
-  caller #4 +51
-    counts[1] = 1
-  caller #4 +57
-    counts[1] = 1
+  paths: 2
+ func_id pc 0 1
+----------------
+  engine  - 0 0
+       4 45 1 0
+       4 51 0 1
+       4 57 0 1
   counts:
     [0] = 1	path: ENTRY +1 +12 EXIT
     [1] = 2	path: ENTRY +1 +16 +20 EXIT
-func "on_cast_fail"
+func "on_cast_fail":
+  CFG:
   block 122 ENTRY
     -> 118 val=0
   block 118 +1 ... 11
@@ -77,16 +84,18 @@ func "on_cast_fail"
     -> 119 val=0
   block 119 +19 ... 20
     -> 123 EXIT val=0 inc=1
-  caller #4 +62
-    counts[1] = 1
-  caller #4 +68
-    counts[0] = 1
-  caller #4 +74
-    counts[0] = 1
+  paths: 2
+ func_id pc 0 1
+----------------
+  engine  - 0 0
+       4 62 0 1
+       4 68 1 0
+       4 74 1 0
   counts:
     [0] = 2	path: ENTRY +1 +11 EXIT
     [1] = 1	path: ENTRY +1 +15 +19 EXIT
-func #4
+func #4:
+  CFG:
   block 126 ENTRY
     -> 124 val=0
   block 124 +1 ... 77
@@ -94,7 +103,9 @@ func #4
   block 125 +77 ... 78
     -> 127 EXIT val=0 inc=0
   block 127 EXIT
-  caller engine
-    counts[0] = 1
+  paths: 1
+ func_id pc 0
+--------------
+  engine  - 1
   counts:
     [0] = 1	path: ENTRY +1 +77 EXIT

@@ -137,28 +137,11 @@ class PathTrace(module: Module, func: FuncDecl) {
 			else Instrumentation.insertLocalProbe(module, func.func_index, b.last_instr_pc, probe);
 		}, null, null);
 	}
-	// Prints a table of the path counts of every call site, then the total of each path that ran with
-	// the route its path number denotes, then the trips around each self-loop, named by its block's
-	// start pc.
+	// Prints the counts of each call site, path, and self-loop.
 	def report(out: TraceBuilder) {
 		if (counts == null) return;
 		out.put2("path profile of %q: %d paths", func.render(module.names, _), profile.numPaths).ln();
-		def table = callSiteTable();
-		def C = table.cells;
-		table.putTableHeader(out);
-		for (s < counts.sites.length) {
-			def site = counts.sites[s];
-			def row = counts.counts[s];
-			if (site.0 == null) {
-				C[0].puts("engine");
-				C[1].puts("-");
-			} else {
-				C[0].putd(site.0.func_index);
-				C[1].putd(site.1);
-			}
-			for (k < profile.numPaths) C[k + 2].putd(row[k]);
-			table.putTableRow(out);
-		}
+		counts.putTable(out);
 		out.puts("counts:").ln();
 		for (k < profile.numPaths) {
 			def n = counts.total(k);
@@ -171,35 +154,6 @@ class PathTrace(module: Module, func: FuncDecl) {
 			def n = counts.total(profile.numPaths + i);
 			if (n > 0) out.put2("  selfloop +%d = %d", profile.selfLoops[i].bind_pos, n).ln();
 		}
-	}
-	// Returns an empty table with columns func_id, pc and one per path index, each as wide as its
-	// widest entry.
-	private def callSiteTable() -> TraceTable {
-		def cols = profile.numPaths + 2;
-		def names = Array<string>.new(cols);
-		def widths = Array<int>.new(cols);
-		names[0] = "func_id";
-		names[1] = "pc";
-		for (k < profile.numPaths) names[k + 2] = Strings.format1("%d", k);
-		for (i < cols) widths[i] = names[i].length;
-		def sb = StringBuilder.new();
-		for (s < counts.sites.length) {
-			def site = counts.sites[s];
-			def row = counts.counts[s];
-			if (site.0 != null) {
-				sb.reset().putd(site.0.func_index);
-				if (sb.length > widths[0]) widths[0] = sb.length;
-				sb.reset().putd(site.1);
-				if (sb.length > widths[1]) widths[1] = sb.length;
-			}
-			for (k < profile.numPaths) {
-				sb.reset().putd(row[k]);
-				if (sb.length > widths[k + 2]) widths[k + 2] = sb.length;
-			}
-		}
-		def table = TraceTable.new(names);
-		for (i < cols) table.cells[i].set(byte.!(widths[i]), Justification.RIGHT, Color.NONE);
-		return table;
 	}
 }
 

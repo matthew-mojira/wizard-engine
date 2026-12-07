@@ -1,4 +1,5 @@
-func "if_else"
+func "if_else":
+  CFG:
   block 105 ENTRY
     -> 100 val=0
   block 100 +1 ... 5
@@ -13,16 +14,18 @@ func "if_else"
   block 106 EXIT
   block 102 +5 ... 8
     -> 104 val=0 inc=1
-  caller #3 +3
-    counts[0] = 1
-  caller #3 +8
-    counts[1] = 1
-  caller #3 +13
-    counts[1] = 1
+  paths: 2
+ func_id pc 0 1
+----------------
+  engine  - 0 0
+       3  3 1 0
+       3  8 0 1
+       3 13 0 1
   counts:
     [0] = 1	path: ENTRY +1 +8 +10 +11 EXIT
     [1] = 2	path: ENTRY +1 +5 +10 +11 EXIT
-func "if_then"
+func "if_then":
+  CFG:
   block 112 ENTRY
     -> 107 val=0
   block 107 +3 ... 7
@@ -35,16 +38,18 @@ func "if_then"
   block 113 EXIT
   block 109 +7 ... 11
     -> 111 val=0 inc=1
-  caller #3 +18
-    counts[0] = 1
-  caller #3 +23
-    counts[1] = 1
-  caller #3 +28
-    counts[1] = 1
+  paths: 2
+ func_id pc 0 1
+----------------
+  engine  - 0 0
+       3 18 1 0
+       3 23 0 1
+       3 28 0 1
   counts:
     [0] = 1	path: ENTRY +3 +11 +14 EXIT
     [1] = 2	path: ENTRY +3 +7 +11 +14 EXIT
-func "br_if"
+func "br_if":
+  CFG:
   block 118 ENTRY
     -> 114 val=0
   block 114 +3 ... 9
@@ -57,16 +62,18 @@ func "br_if"
   block 115 +16 ... 17
     -> 119 EXIT val=0 inc=0
   block 119 EXIT
-  caller #3 +33
-    counts[0] = 1
-  caller #3 +38
-    counts[1] = 1
-  caller #3 +43
-    counts[1] = 1
+  paths: 2
+ func_id pc 0 1
+----------------
+  engine  - 0 0
+       3 33 1 0
+       3 38 0 1
+       3 43 0 1
   counts:
     [0] = 1	path: ENTRY +3 +9 +13 +16 EXIT
     [1] = 2	path: ENTRY +3 +13 +16 EXIT
-func #3
+func #3:
+  CFG:
   block 122 ENTRY
     -> 120 val=0
   block 120 +1 ... 46
@@ -74,7 +81,9 @@ func #3
   block 121 +46 ... 47
     -> 123 EXIT val=0 inc=0
   block 123 EXIT
-  caller engine
-    counts[0] = 1
+  paths: 1
+ func_id pc 0
+--------------
+  engine  - 1
   counts:
     [0] = 1	path: ENTRY +1 +46 EXIT
