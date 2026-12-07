@@ -141,7 +141,8 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 		} else {
 			// if sections are allowed to repeat, then fast function assumption that
 			// indices are allocated before function is validated may be false
-			if (FastIntTuning.useFastFunctions) System.error("fast functions", "cannot allow repeat sections extension");
+			if (FastIntTuning.useFastFunctions && (seen_sections[kind.code] || kind.tag < seen_section))
+				System.error("fast functions", "cannot allow repeat sections extension");
 		}
 		seen_sections[kind.code] = true;
 		seen_section = kind.tag;
@@ -557,7 +558,7 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 		if (FastIntTuning.useFastFunctions && Strings.startsWith(name, "fast:") && FuncDecl.?(decl)) {
 			def func = FuncDecl.!(decl);
 			
-			if (func.fast_call_idx >= 0) {
+			if (func.is_declared_fast) {
 				System.error("fast functions", "attempt to re-export the same fast function");
 			} else if (func.imported()) {
 				System.error("fast functions", "attempt to declare imported function as fast");

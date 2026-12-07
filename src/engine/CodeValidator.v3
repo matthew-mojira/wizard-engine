@@ -247,7 +247,7 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 			if (Trace.validation) { traceOpcode(); traceStack(true); }
 
 			if (!validatingInitExpr && func.is_declared_fast && Opcodes.attributes[opcode.tag].FAST_ILLEGAL) {
-				System.error("fast handlers", "attempt to use illegal instruction in handler body");
+				System.error("fast functions", "attempt to use illegal instruction in handler body");
 			}
 			// FAST: Handle short operators (predictable direct branch)
 			if (Opcodes.attributes[opcode.tag].SHORT_OP) {
