@@ -192,14 +192,13 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		var initial_frame = SpcFrame.new(func, module, 0, 0, func.num_slots(), 0, masm.newLabel(func.cur_bytecode.length));
 		pushSpcFrame(initial_frame);
 
-		// Visit all local declarations.
-		// (moved before emitting prologue so that state update for call site index can be done)
-		it.dispatchLocalDecls(this);
-		pushFrameVars(func);
-
 		// Emit prologue, which allocates the frame and initializes various registers.
 		emitPrologue();
 		if (Trace.compiler && Trace.asm) traceAsm();
+
+		// Visit all local declarations.
+		it.dispatchLocalDecls(this);
+		pushFrameVars(func);
 
 		// manually set up first control entry and merge state
 		def results = sig.results;
@@ -414,14 +413,6 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		masm.emit_mov_r_r(ValueKind.REF, regs.vfp, regs.vsp); // XXX: use 3-addr adjustment of VFP
 		masm.emit_subw_r_i(regs.vfp, sig.params.length * masm.valuerep.slot_size);
 
-		if (fast && FastHandlerTuning.profileFastFunctions) {
-			// store call site index into a frame variable (after VFP computed)
-			def slot = local_base_sp + func.num_locals + u32.!(func.call_site_var);
-			masm.emit_mov_m_r(ValueKind.I32, masm.slotAddr(slot), xenv.scratch);
-			if (masm.valuerep.tagged) masm.emit_mov_m_i(masm.tagAddr(slot), BpTypeCode.I32.code);
-			state.set(slot, KIND_I32 | IS_STORED | TAG_STORED, NO_REG, 0);
-		}
-
 		if (!fast) {
 			// XXX: skip spilling of VFP
 			masm.emit_mov_m_r(ValueKind.REF, frame.vfp_slot, regs.vfp);
@@ -441,7 +432,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		var sp = state.sp;
 		state.addLocals(count, vt);
 		if (!SpcTuning.eagerTagLocals || !masm.valuerep.tagged) return;
-		// eagerly tag locals (XXX this is wrong because visitLocalDecl was moved)
+		// eagerly tag locals
 		var code = ValueTypes.kind(vt).code;
 		for (i < count) masm.emit_mov_m_i(masm.tagAddr(sp + i), code);
 	}
