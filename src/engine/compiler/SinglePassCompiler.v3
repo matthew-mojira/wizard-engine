@@ -130,6 +130,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 
 	// fast function path profiling
 	var profiling_blocks: Array<PathProfilingBlock>;
+	var path_reg_slot: u32; // index in the abstract state of the path register frame variable
 
 	new() {
 		masm.unimplemented = unsupported;
@@ -199,6 +200,13 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Visit all local declarations.
 		it.dispatchLocalDecls(this);
 		pushFrameVars(func);
+		// initialize the state and tag of the path register frame variable
+		if (fast && FastHandlerTuning.profileFastFunctions) {
+			path_reg_slot = local_base_sp + func.num_locals + u32.!(func.path_reg_var);
+			// THE PATH REGISTER IS ALWAYS STORED IN THE FRAME AND NEVER REGISTER ALLOCATED
+			if (masm.valuerep.tagged) masm.emit_mov_m_i(masm.tagAddr(path_reg_slot), ValueKind.I32.code);
+			state.set(path_reg_slot, state.get(path_reg_slot).kindFlags(IS_STORED | TAG_STORED), NO_REG, 0);
+		}
 
 		// manually set up first control entry and merge state
 		def results = sig.results;
@@ -3182,6 +3190,53 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	private def no(reason: string) -> bool {
 		if (Trace.compiler) OUT.puts("NO (").puts(reason).putc(')').ln();
 		return false;
+	}
+
+	//========================
+	// Fast function helpers
+	//========================
+
+	// Emit code for the instrumentation type at the current instruction.
+	def emitPathInstrumentation(inst: PathProfilingInstrumentation, tmp: Reg) {
+		match (inst) {
+			None => ;
+			// r = Inc(e)
+			InitReg(value) => masm.emit_mov_s_i(path_reg_slot, value);
+			// r += Inc(e)
+			AddReg(value) => masm.emit_binop_m_i(Opcode.I32_ADD, masm.slotAddr(path_reg_slot), value);
+			// count[Inc(e)]++
+			IncCount(index) => {
+				emitLoadPathCountRow(tmp);    // tmp <- FuncDecl.counts[call site index] = counts
+				def elem = masm.getOffsets().Array_contents + index * masm.scaleOf(ValueKind.I32);
+				masm.emit_binop_m_i(Opcode.I32_ADD, MasmAddr(tmp, elem), 1);  // counts[index] += 1
+			}
+			// count[r + Inc(e)]++
+			IncCountAtReg(offset) => emitIncPathCountAtReg(tmp, offset);
+			// count[r + Inc(e)]++; r = Init
+			IncCountAndInitReg(offset, init) => {
+				emitIncPathCountAtReg(tmp, offset);
+				masm.emit_mov_s_i(path_reg_slot, init);
+			}
+		}
+	}
+	// Emits a load into {reg} of the call-site index of the FAST_CALL that entered this fast function.
+	def emitLoadCallSiteIndex(reg: Reg);
+	// Emits a load into {tmp} of the row of path counts for the call site that entered this fast function.
+	def emitLoadPathCountRow(tmp: Reg) {
+		emitLoadCallSiteIndex(regs.scratch);         // scratch <- call site index
+		masm.emit_mov_r_FuncDecl(tmp, func);         // tmp <- FuncDecl
+		masm.emit_v3_FuncDecl_counts_r_r(tmp, tmp);  // tmp <- FuncDecl.counts
+		masm.emit_v3_Array_elem_r_rr(ValueKind.REF, tmp, tmp, regs.scratch);  // tmp <- FuncDecl.counts[index]
+	}
+	// Emit FuncDecl.counts[call site index][r + offset]++.
+	def emitIncPathCountAtReg(tmp: Reg, offset: int) {
+		emitLoadPathCountRow(tmp);    // tmp <- FuncDecl.counts[call site index] = counts
+		masm.emit_mov_r_s(ValueKind.I32, regs.scratch, path_reg_slot);    // scratch <- r
+		masm.emit_binop_r_i(Opcode.I32_ADD, regs.scratch, offset);        // scratch <- r + Inc(e)
+		// could optimize away next two instructions?
+		masm.emit_shlw_r_i(regs.scratch, masm.logScaleOf(ValueKind.I32)); // scratch <- (r + Inc(e)) << 2
+		masm.emit_addw_r_r(tmp, regs.scratch);                            // tmp <- &counts[r + Inc(e)]
+		masm.emit_binop_m_i(Opcode.I32_ADD, MasmAddr(tmp, masm.getOffsets().Array_contents), 1); // counts[r + Inc(e)] += 1
 	}
 }
 // Different branch instructions have different repush

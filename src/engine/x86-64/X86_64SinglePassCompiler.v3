@@ -1243,6 +1243,11 @@ class X86_64SinglePassCompiler extends SinglePassCompiler {
 			else if (!FeatureDisable.globalProbes) mmasm.emit_load_dispatch_table_reg(reg);
 		}
 	}
+	def emitLoadCallSiteIndex(reg: Reg) {
+		// the saved stp points just past the FAST_CALL's sidetable entry
+		masm.emit_mov_r_m(ValueKind.REF, reg, INT.stp_slot);
+		masm.emit_mov_r_m(ValueKind.I32, reg, MasmAddr(reg, Sidetable_FastCall.call_site_index.offset - Sidetable_FastCall.size));
+	}
 }
 
 def ucontext_rip_offset = 168;
