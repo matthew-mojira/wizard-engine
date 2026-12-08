@@ -2162,14 +2162,17 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	private def emitBrOnCast(imm: BrOnCastImm, on_fail: bool) {
 		var target = state.getControl(imm.depth);
 		var fail = masm.newLabel(it.pc), skip = masm.newLabel(it.pc);
+		def taken_inst = allocPathInstrumentation(it.pc, 1);
 		emitCastTest(imm.null2(), imm.null1(), imm.ht2, fail);
 		if (on_fail) {
 			masm.emit_br(skip);
 			masm.bindLabel(fail);
 		}
+		emitPathInstrumentation(taken_inst.0, taken_inst.1);
 		state.emitTransfer(target, resolver);
 		masm.emit_br(target.label);
 		masm.bindLabel(if(on_fail, skip, fail));
+		emitProfilingEdge(it.pc, 0);
 	}
 	def visit_REF_TEST(ht_val: int) {
 		if (shouldInlineCast()) return emitRefTest(false, ht_val);
