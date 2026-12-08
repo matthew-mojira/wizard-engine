@@ -578,6 +578,12 @@ class X86_64MacroAssembler extends MacroAssembler {
 			_ => unimplemented();
 		}
 	}
+	def emit_binop_m_i(op: Opcode, ma: MasmAddr, val: int) {
+		match (op) {
+			I32_ADD => asm.d.add_m_i(A(ma), val);
+			_ => unimplemented();
+		}
+	}
 	def emit_cmpq_r_i(cond: X86_64Cond, r1: X86_64Gpr, val: int) {
 		asm.q.cmp_r_i(r1, val);
 		asm.set_r(cond, r1);
