@@ -225,6 +225,7 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 			if (!profile.success) System.error("fast functions", "could not make path profiling for fast function");
 			f.path_profile = profile;
 			if (Trace.fast) Trace.OUT.put2("func #%d: path profile with %d paths", f.func_index, profile.numPaths).ln();
+			f.path_reg_var = PathInstrumentation.newFrameVar(f);
 		}
 	}
 	def readInitExpr(quantity: string, expected: ValueType) -> InitExpr {

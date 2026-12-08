@@ -190,6 +190,7 @@ class FuncDecl(sig_index: int) extends Decl {
 	var is_declared_fast: bool = false;
 	var fast_call_idx: int = -1;
 
+	var path_reg_var = -1; // index of frame variable holding the path register
 	var path_profile: PathProfile;
 	def counts: Vector<Array<int>> = Vector.new();
 	def callers: Vector<(FuncDecl, int)> = Vector.new();

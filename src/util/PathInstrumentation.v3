@@ -9,6 +9,71 @@ component PathInstrumentation {
 		func.frame_var_tags = if(func.frame_var_tags == null, tag, Arrays.concat(func.frame_var_tags, tag));
 		return index;
 	}
+	// Prints the path counts of each profiled fast function in {module}, in the format of PathTrace.report.
+	def reportFastPaths(out: TraceBuilder, module: Module) {
+		for (i < module.fast_funcs.length) {
+			def func = module.fast_funcs[i];
+			def profile = func.path_profile;
+			if (profile == null) continue;
+			def totals = Array<int>.new(profile.numPaths + profile.selfLoops.length);
+			for (s < func.counts.length) {
+				def row = func.counts[s];
+				for (k < totals.length) totals[k] += row[k];
+			}
+			out.put2("path profile of %q: %d paths", func.render(module.names, _), profile.numPaths).ln();
+			putFastTable(out, func, totals);
+			out.puts("counts:").ln();
+			for (k < profile.numPaths) {
+				if (totals[k] == 0) continue;
+				out.put2("  [%d] = %d\tpath:", k, totals[k]);
+				profile.renderPath(k, out);
+				out.ln();
+			}
+			for (j < profile.selfLoops.length) {
+				def n = totals[profile.numPaths + j];
+				if (n > 0) out.put2("  selfloop +%d = %d", profile.selfLoops[j].bind_pos, n).ln();
+			}
+		}
+	}
+	// Prints a table of the counts of every call site of {func} for each path whose total in {totals} is nonzero.
+	def putFastTable(out: TraceBuilder, func: FuncDecl, totals: Array<int>) {
+		def ran = Vector<int>.new();
+		for (k < func.path_profile.numPaths) {
+			if (totals[k] > 0) ran.put(k);
+		}
+		def cols = ran.length + 2;
+		def names = Array<string>.new(cols);
+		def widths = Array<int>.new(cols);
+		names[0] = "func_id";
+		names[1] = "pc";
+		for (j < ran.length) names[j + 2] = Strings.format1("%d", ran[j]);
+		for (i < cols) widths[i] = names[i].length;
+		def sb = StringBuilder.new();
+		for (s < func.callers.length) {
+			def site = func.callers[s];
+			def row = func.counts[s];
+			sb.reset().putd(site.0.func_index);
+			if (sb.length > widths[0]) widths[0] = sb.length;
+			sb.reset().putd(site.1);
+			if (sb.length > widths[1]) widths[1] = sb.length;
+			for (j < ran.length) {
+				sb.reset().putd(row[ran[j]]);
+				if (sb.length > widths[j + 2]) widths[j + 2] = sb.length;
+			}
+		}
+		def table = TraceTable.new(names);
+		def C = table.cells;
+		for (i < cols) C[i].set(byte.!(widths[i]), Justification.RIGHT, Color.NONE);
+		table.putTableHeader(out);
+		for (s < func.callers.length) {
+			def site = func.callers[s];
+			def row = func.counts[s];
+			C[0].putd(site.0.func_index);
+			C[1].putd(site.1);
+			for (j < ran.length) C[j + 2].putd(row[ran[j]]);
+			table.putTableRow(out);
+		}
+	}
 }
 
 // Probe inserted at the last instruction of a block to handle profiling on all outgoing edges.
