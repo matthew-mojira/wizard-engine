@@ -342,6 +342,9 @@ class X86_64MacroAssembler extends MacroAssembler {
 	def emit_mov_r_Instance(reg: Reg, instance: Instance) {
 		addEmbeddedRef(asm.movq_r_p(G(reg), long.view(Pointer.atObject(instance))), fun => Pointer.atObject(instance));
 	}
+	def emit_mov_r_FuncDecl(reg: Reg, func: FuncDecl) {
+		addEmbeddedRef(asm.movq_r_p(G(reg), long.view(Pointer.atObject(func))), fun => Pointer.atObject(func));
+	}
 	def emit_mov_r_Continuation(reg: Reg, cont: Continuation) {
 		// {reg} is an XMM register holding (stack, version) in its low/high 8 bytes.
 		addEmbeddedRef(asm.movq_r_p(scratch, long.view(Pointer.atObject(cont.stack))), fun => Pointer.atObject(cont.stack));
