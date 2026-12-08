@@ -192,11 +192,12 @@ class FuncDecl(sig_index: int) extends Decl {
 
 	var path_reg_var = -1; // index of frame variable holding the path register
 	var path_profile: PathProfile;
-	def counts: Vector<Array<int>> = Vector.new();
+	var counts: Array<Array<int>> = Array<Array<int>>.new(0);
 	def callers: Vector<(FuncDecl, int)> = Vector.new();
 
 	def registerFastCaller(func: FuncDecl, pc: int) -> int {
-		counts.put(Array.new(path_profile.numPaths + path_profile.selfLoops.length));
+		def row = Array<int>.new(path_profile.numPaths + path_profile.selfLoops.length);
+		counts = Arrays.append(row, counts);
 		def i = callers.length;
 		callers.put(func, pc);
 		return i;

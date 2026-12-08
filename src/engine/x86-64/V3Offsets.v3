@@ -39,6 +39,7 @@ class V3Offsets {
 	def FuncDecl_frame_var_tags	= int.view(Pointer.atField(decl.frame_var_tags) - Pointer.atObject(decl));
 	def FuncDecl_handlers		= int.view(Pointer.atField(decl.handlers) - Pointer.atObject(decl));
 	def FuncDecl_fast_target_code	= int.view(Pointer.atField(decl.fast_target_code.spc_entry) - Pointer.atObject(decl));
+	def FuncDecl_counts		= int.view(Pointer.atField(decl.counts) - Pointer.atObject(decl));
 
 	def FuncHandlerInfo_resume_sites = int.view(Pointer.atField(hinfo.resume_sites) - Pointer.atObject(hinfo));
 
