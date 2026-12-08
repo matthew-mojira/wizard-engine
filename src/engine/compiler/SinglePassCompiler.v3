@@ -2432,24 +2432,34 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			var key = sv.const;
 			if (u32.view(key) >= depths.length) key = depths.length - 1;
 			var target = state.getControl(depths[key]);
+			emitProfilingEdge(it.pc, depths.length - 1 - key);
 			state.emitTransfer(target, resolver);
 			masm.emit_br(target.label);
 			return;
 		}
 		var labels = Array<MasmLabel>.new(state.ctl_stack.top);
 		var targets = Array<MasmLabel>.new(depths.length);
+		def first_entries = Array<int>.new(state.ctl_stack.top); // first table entry for each target depth
 		for (i < targets.length) { // create labels for all targets involved in this br_table
 			var depth = depths[i];
 			var l = labels[depth];
-			if (l == null) l = labels[depth] = masm.newLabel(it.pc);
+			if (l == null) {
+				l = labels[depth] = masm.newLabel(it.pc);
+				first_entries[depth] = i;
+			}
 			targets[i] = l;
 		}
-		masm.emit_br_table_r(ensureReg(sv, state.sp), targets);
+		def key_reg = ensureReg(sv, state.sp);
+		def tmp = if(profilingEdge(it.pc, 0) != null, allocTmp(ValueKind.REF), NO_REG);
+		masm.emit_br_table_r(key_reg, targets);
 
 		for (depth < labels.length) {
 			var l = labels[depth];
 			if (l == null) continue;
 			masm.bindLabel(l);
+			// the edges are in reverse table order
+			def edge = profilingEdge(it.pc, depths.length - 1 - first_entries[depth]);
+			if (edge != null) emitPathInstrumentation(edge.instrumentation, tmp);
 			var target = state.getControl(u32.view(depth));
 			state.emitTransfer(target, resolver);
 			masm.emit_br(target.label);
