@@ -242,6 +242,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			last_probe = 0;
 			masm.source_loc = it.pc;
 			it.dispatch(this);
+			if (fast && FastHandlerTuning.profileFastFunctions) emitFallthruProfilingEdge();
 			unrefRegs();
 			if (Trace.compiler && Trace.asm) traceAsm();
 			if (Debug.compiler) checkRegAlloc();
@@ -767,10 +768,13 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	}
 	def visit_ELSE() {
 		var ctl_top = state.ctl_stack.peek();
+		emitProfilingEdge(it.pc, 0);
 		state.emitFallthru(resolver);
 		masm.emit_br(ctl_top.label);
 		masm.bindLabel(ctl_top.else_label);
+		def if_pc = ctl_top.else_label.create_pos;
 		state.doElse();
+		emitProfilingEdge(if_pc, 0);
 		ctl_top.opcode = Opcode.ELSE.code;
 		emitProbe();
 	}
@@ -809,7 +813,9 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			state.emitFallthru(resolver);
 			masm.emit_br(ctl_top.label);
 			masm.bindLabel(ctl_top.else_label);
+			def if_pc = ctl_top.else_label.create_pos;
 			state.doElse();
+			emitProfilingEdge(if_pc, 0);
 			ctl_top.opcode = Opcode.ELSE.code;
 			state.emitFallthru(resolver);
 			masm.bindLabel(ctl_top.label);
@@ -824,6 +830,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			state.emitFallthru(resolver);
 			masm.bindLabel(ctl_top.label);
 			state.resetToMerge(ctl_top);
+			emitProfilingEdge(it.pc, 0);
 			emitProbe();
 			if (ctl_top.merge_count > 1) emitReturn(ctl_top);
 			state.ctl_stack.pop();
@@ -833,6 +840,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	}
 	def visit_BR(depth: u31) {
 		var target = state.getControl(depth);
+		emitProfilingEdge(it.pc, 0);
 		state.emitTransfer(target, resolver);
 		masm.emit_br(target.label);
 		setUnreachable();
@@ -859,6 +867,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	}
 	def visit_RETURN() {
 		var target = state.ctl_stack.elems[ctl_base_sp];
+		emitProfilingEdge(it.pc, 0);
 		state.emitTransfer(target, resolver);
 		masm.emit_br(ret_label);
 		setUnreachable();
@@ -2380,22 +2389,29 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			var taken = (sv.const == 0) == cond.zero;
 			if (taken) {
 				if (repush.taken) state.pushV(sv);
+				if (it.current() != Opcode.IF) emitProfilingEdge(it.pc, 1);
 				if (!emptyTransfer) state.emitTransfer(target, resolver);
 				masm.emit_br(label);
 				setUnreachable();
+			} else {
+				emitProfilingEdge(it.pc, if(it.current() == Opcode.IF, 1, 0));
 			}
 		} else if (emptyTransfer) {
 			if (sv.inReg()) emitBrIfR(sv, cond, label);
 			else masm.emit_br_m(masm.slotAddr(state.sp), cond, label);
+			emitProfilingEdge(it.pc, if(it.current() == Opcode.IF, 1, 0));
 			if (repush.not_taken) state.pushV(sv);
 		} else {
 			var skip = masm.newLabel(it.pc);
+			def taken_inst = allocPathInstrumentation(it.pc, 1);
 			if (sv.inReg()) emitBrIfR(sv, masm.negate(cond), skip);
 			else masm.emit_br_m(masm.slotAddr(state.sp), masm.negate(cond), skip);
 			if (repush.taken) state.pushV(sv);
+			emitPathInstrumentation(taken_inst.0, taken_inst.1);
 			state.emitTransfer(target, resolver);
 			masm.emit_br(label);
 			masm.bindLabel(skip);
+			emitProfilingEdge(it.pc, 0);
 			if (repush.taken) state.pop();
 			if (repush.not_taken) state.pushV(sv);
 		}
@@ -3196,6 +3212,37 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	// Fast function helpers
 	//========================
 
+	// Get edge {index} out of the block at {pc}, or null if there is none.
+	def profilingEdge(pc: int, index: int) -> PathProfilingEdge {
+		if (!fast || !FastHandlerTuning.profileFastFunctions || inlineDepth() > 0) return null;
+		def block = profiling_blocks[pc];
+		if (block == null) return null;
+		return block.outgoing[index];
+	}
+	// Get the instrumentation of edge {index} out of the block at {pc} and alloc a temp register for it.
+	def allocPathInstrumentation(pc: int, index: int) -> (PathProfilingInstrumentation, Reg) {
+		def edge = profilingEdge(pc, index);
+		if (edge == null || PathProfilingInstrumentation.None.?(edge.instrumentation))
+			return (PathProfilingInstrumentation.None, NO_REG);
+
+		// alloc temp reg and instrument this edge
+		def tmp = allocTmp(ValueKind.REF);
+		return (edge.instrumentation, tmp);
+	}
+	// Emit the instrumentation of edge {index} out of the block at {pc}.
+	def emitProfilingEdge(pc: int, index: int) {
+		def t = allocPathInstrumentation(pc, index);
+		emitPathInstrumentation(t.0, t.1);
+	}
+	// Emit the instrumentation of the edge out of a block that falls through after the current instruction.
+	def emitFallthruProfilingEdge() {
+		match (it.current()) {
+			BR, BR_IF, BR_TABLE, BR_ON_NULL, BR_ON_NON_NULL, BR_ON_CAST, BR_ON_CAST_FAIL, IF, ELSE, RETURN => return;
+			END => if (it.pc == func.cur_bytecode.length - 1) return;
+			_ => ;
+		}
+		emitProfilingEdge(it.pc, 0);
+	}
 	// Emit code for the instrumentation type at the current instruction.
 	def emitPathInstrumentation(inst: PathProfilingInstrumentation, tmp: Reg) {
 		match (inst) {
