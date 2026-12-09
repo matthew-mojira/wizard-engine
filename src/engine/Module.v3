@@ -182,6 +182,9 @@ class FuncDecl(sig_index: int) extends Decl {
 	var tierup_trigger: int = int.max;
 	var handlers = FuncHandlerInfo.new();
 
+	var path_profile: PathProfile;
+	var straightliner: Straightliner;
+
 	def render(names: NameSection, buf: StringBuilder) -> StringBuilder {
 		var name = if (names != null, names.getFuncName(func_index));
 		if (name != null) return buf.putsq(name);

@@ -1,0 +1,91 @@
+// TODO cannot straightline path profiles gathered that include backedges
+def PRESERVE_PC = true;
+
+class Straightliner(func: FuncDecl) {
+	def var straightlined: Array<Array<byte>>; // versions of straightlined bytecode, indexed by path number
+
+	// constructor stuff
+	private def open = ArrayStack<bool>.new(); // control stack: whether or not this control flow was on-path or not
+	private def bi = BytecodeIterator.new();
+	private var code: Array<byte>;
+
+	new() {
+		if (!PRESERVE_PC) System.error("straightlining", "compact representation not implemented");
+		if (func.path_profile == null) {
+			def profile = PathProfile.new(func);
+			if (!profile.success) System.error("straightlining", "path profile initialization failed");
+			func.path_profile = profile;
+		}
+		straightlined = Array.new(func.path_profile.numPaths);
+	}
+
+	// adds to `straightlined` based off the Ball-Larus path number in `path`
+	def run(path: int) -> Array<byte> {
+		if (straightlined[path] != null) return straightlined[path];
+
+		// actually run the straightlining for this path
+		def edges = func.path_profile.getPathEdges(path);
+		code = Arrays.dup(func.orig_bytecode);
+		
+		open.clear();
+		open.push(true); // block closed by function end
+
+		bi.reset(func);
+		bi.current(); // skip the local declarations
+
+		for (e in edges) {
+			def block = e.target;  // skips ENTRY which is a dummy block anyway
+			// because there are no backedges (yet) supported, `pc` of each block is strictly increasing
+
+			// off-path instructions between end of last kept block and start of this block
+			while (bi.pc < block.bind_pos) {
+				rewriteOffPath();
+				bi.next();
+			}
+			// all instructions in the block (on the path)
+			while (bi.pc < block.end) {
+				keepOnPath();
+				bi.next();
+			}
+		}
+		while (bi.more()) { // all remaining code in the function
+			rewriteOffPath();
+			bi.next();
+		}
+		
+		// TODO re-validate this code? We don't have to because the original code is assumed to be valid
+		// and our program transformation should always be valid, but it could be a useful sanity check.
+
+		straightlined[path] = code;
+		return code;
+	}
+	private def keepOnPath() {
+		match (bi.current()) {
+			// only preserve blocks that are on the path
+			BLOCK, LOOP, IF => open.push(true);
+			END => open.pop();
+			_ => ;
+		}
+	}
+	private def rewriteOffPath() {
+		def op = bi.current();
+		def pc = bi.pc;
+		def end = bi.nextPc();
+		match (op) {
+			BLOCK, LOOP, IF => {
+				open.push(false);
+				nops(pc, end);
+			}
+			ELSE => if (!open.peek()) nops(pc, end);
+			END => if (!open.pop()) nops(pc, end);
+			_ => {
+				code[pc] = byte.!(Opcode.UNREACHABLE.code);
+				nops(pc + 1, end);
+			}
+		}
+	}
+	// Fills [pc, end) with `nop`.
+	private def nops(pc: int, end: int) {
+		for (i = pc; i < end; i++) code[i] = byte.!(Opcode.NOP.code);
+	}
+}
