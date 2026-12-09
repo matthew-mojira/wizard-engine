@@ -1,0 +1,15 @@
+func "main":
+  CFG:
+  block 102 ENTRY
+    -> 100 val=0
+  block 100 +1 ... 15
+    -> 101 val=0
+  block 101 +15 ... 16
+    -> 103 EXIT val=0 inc=0
+  block 103 EXIT
+  paths: 1
+ func_id pc 0
+--------------
+  engine  - 1
+  counts:
+    [0] = 1	path: ENTRY +1 +15 EXIT

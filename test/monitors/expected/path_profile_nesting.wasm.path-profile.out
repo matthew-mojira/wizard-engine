@@ -1,0 +1,165 @@
+func "deep":
+  CFG:
+  block 111 ENTRY
+    -> 100 val=0
+  block 100 +1 ... 5
+    -> 103 val=0
+    -> 102 val=1
+  block 103 +24 ... 26
+    -> 104 val=0
+  block 104 +26 ... 27
+    -> 101 val=0
+  block 101 +27 ... 28
+    -> 112 EXIT val=0 inc=0
+  block 112 EXIT
+  block 102 +5 ... 9
+    -> 106 val=0
+    -> 105 val=1
+  block 106 +20 ... 22
+    -> 107 val=0
+  block 107 +22 ... 24
+    -> 104 val=0 inc=1
+  block 105 +9 ... 13
+    -> 109 val=0
+    -> 108 val=1
+  block 109 +16 ... 18
+    -> 110 val=0
+  block 110 +18 ... 20
+    -> 107 val=0 inc=1
+  block 108 +13 ... 16
+    -> 110 val=0 inc=1
+  paths: 4
+ func_id pc 0 1 2 3
+--------------------
+  engine  - 0 0 0 0
+       4  7 0 0 0 1
+       4 16 0 0 1 0
+       4 25 0 0 1 0
+       4 34 0 1 0 0
+       4 43 0 1 0 0
+       4 52 0 1 0 0
+       4 61 1 0 0 0
+       4 70 1 0 0 0
+       4 79 1 0 0 0
+       4 88 1 0 0 0
+  counts:
+    [0] = 4	path: ENTRY +1 +24 +26 +27 EXIT
+    [1] = 3	path: ENTRY +1 +5 +20 +22 +26 +27 EXIT
+    [2] = 2	path: ENTRY +1 +5 +9 +16 +18 +22 +26 +27 EXIT
+    [3] = 1	path: ENTRY +1 +5 +9 +13 +18 +22 +26 +27 EXIT
+func "if_in_table":
+  CFG:
+  block 120 ENTRY
+    -> 113 val=0
+  block 113 +1 ... 11
+    -> 115 val=0
+    -> 116 val=1
+  block 115 +23 ... 26
+    -> 114 val=0
+  block 114 +26 ... 27
+    -> 121 EXIT val=0 inc=0
+  block 121 EXIT
+  block 116 +11 ... 16
+    -> 118 val=0
+    -> 117 val=1
+  block 118 +19 ... 21
+    -> 119 val=0
+  block 119 +21 ... 23
+    -> 121 EXIT val=0 inc=1
+  block 117 +16 ... 19
+    -> 119 val=0 inc=1
+  paths: 3
+ func_id  pc 0 1 2
+-------------------
+  engine   - 0 0 0
+       4  95 0 0 1
+       4 102 0 1 0
+       4 109 0 1 0
+       4 116 1 0 0
+       4 123 1 0 0
+       4 130 1 0 0
+  counts:
+    [0] = 3	path: ENTRY +1 +23 +26 EXIT
+    [1] = 2	path: ENTRY +1 +11 +19 +21 EXIT
+    [2] = 1	path: ENTRY +1 +11 +16 +21 EXIT
+func "table_in_if":
+  CFG:
+  block 129 ENTRY
+    -> 122 val=0
+  block 122 +1 ... 5
+    -> 126 val=0
+    -> 124 val=1
+  block 126 +23 ... 26
+    -> 123 val=0
+  block 123 +26 ... 27
+    -> 130 EXIT val=0 inc=0
+  block 130 EXIT
+  block 124 +5 ... 15
+    -> 127 val=0
+    -> 128 val=1
+  block 127 +19 ... 23
+    -> 130 EXIT val=0 inc=1
+  block 128 +15 ... 19
+    -> 130 EXIT val=0 inc=2
+  paths: 3
+ func_id  pc 0 1 2
+-------------------
+  engine   - 0 0 0
+       4 137 0 0 1
+       4 144 0 1 0
+       4 151 0 1 0
+       4 158 1 0 0
+       4 165 1 0 0
+       4 172 1 0 0
+  counts:
+    [0] = 3	path: ENTRY +1 +23 +26 EXIT
+    [1] = 2	path: ENTRY +1 +5 +19 EXIT
+    [2] = 1	path: ENTRY +1 +5 +15 EXIT
+func "join":
+  CFG:
+  block 137 ENTRY
+    -> 131 val=0
+  block 131 +3 ... 18
+    -> 134 val=0
+    -> 135 val=1
+    -> 136 val=2
+  block 134 +32 ... 37
+    -> 133 val=0
+  block 133 +37 ... 43
+    -> 132 val=0
+  block 132 +43 ... 44
+    -> 138 EXIT val=0 inc=0
+  block 138 EXIT
+  block 135 +25 ... 32
+    -> 133 val=0 inc=1
+  block 136 +18 ... 25
+    -> 133 val=0 inc=2
+  paths: 3
+ func_id  pc 0 1 2
+-------------------
+  engine   - 0 0 0
+       4 177 0 0 1
+       4 182 0 1 0
+       4 187 0 1 0
+       4 192 1 0 0
+       4 197 1 0 0
+       4 202 1 0 0
+  counts:
+    [0] = 3	path: ENTRY +3 +32 +37 +43 EXIT
+    [1] = 2	path: ENTRY +3 +25 +37 +43 EXIT
+    [2] = 1	path: ENTRY +3 +18 +37 +43 EXIT
+func #4:
+  CFG:
+  block 141 ENTRY
+    -> 139 val=0
+  block 139 +1 ... 205
+    -> 140 val=0
+  block 140 +205 ... 206
+    -> 142 EXIT val=0 inc=0
+  block 142 EXIT
+  paths: 1
+ func_id pc 0
+--------------
+  engine  - 1
+  counts:
+    [0] = 1	path: ENTRY +1 +205 EXIT

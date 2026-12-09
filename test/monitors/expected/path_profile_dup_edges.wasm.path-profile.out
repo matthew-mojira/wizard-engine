@@ -1,0 +1,105 @@
+func "empty_then":
+  CFG:
+  block 105 ENTRY
+    -> 100 val=0
+  block 100 +1 ... 5
+    -> 104 val=0
+    -> 104 val=0 inc=0
+  block 104 +5 ... 8
+    -> 101 val=0
+  block 101 +8 ... 9
+    -> 106 EXIT val=0 inc=0
+  block 106 EXIT
+  paths: 1
+ func_id pc 0
+--------------
+  engine  - 0
+       4  3 1
+       4  8 1
+  counts:
+    [0] = 2	path: ENTRY +1 +5 +8 EXIT
+func "br_if_to_end":
+  CFG:
+  block 111 ENTRY
+    -> 107 val=0
+  block 107 +1 ... 7
+    -> 109 val=0
+    -> 109 val=0 inc=0
+  block 109 +7 ... 10
+    -> 108 val=0
+  block 108 +10 ... 11
+    -> 112 EXIT val=0 inc=0
+  block 112 EXIT
+  paths: 1
+ func_id pc 0
+--------------
+  engine  - 0
+       4 13 1
+       4 18 1
+  counts:
+    [0] = 2	path: ENTRY +1 +7 +10 EXIT
+func "table_dups":
+  CFG:
+  block 117 ENTRY
+    -> 113 val=0
+  block 113 +1 ... 13
+    -> 115 val=0
+    -> 116 val=1
+    -> 115 val=0 inc=0
+    -> 116 val=1 inc=0
+  block 115 +17 ... 20
+    -> 114 val=0
+  block 114 +20 ... 21
+    -> 118 EXIT val=0 inc=0
+  block 118 EXIT
+  block 116 +13 ... 17
+    -> 118 EXIT val=0 inc=1
+  paths: 2
+ func_id pc 0 1
+----------------
+  engine  - 0 0
+       4 23 0 1
+       4 28 1 0
+       4 33 0 1
+       4 38 1 0
+       4 43 1 0
+  counts:
+    [0] = 3	path: ENTRY +1 +17 +20 EXIT
+    [1] = 2	path: ENTRY +1 +13 EXIT
+func "nested_empty":
+  CFG:
+  block 124 ENTRY
+    -> 119 val=0
+  block 119 +1 ... 7
+    -> 123 val=0
+  block 123 +7 ... 8
+    -> 122 val=0
+  block 122 +8 ... 9
+    -> 121 val=0
+  block 121 +9 ... 12
+    -> 120 val=0
+  block 120 +12 ... 13
+    -> 125 EXIT val=0 inc=0
+  block 125 EXIT
+  paths: 1
+ func_id pc 0
+--------------
+  engine  - 0
+       4 46 1
+  counts:
+    [0] = 1	path: ENTRY +1 +7 +8 +9 +12 EXIT
+func #4:
+  CFG:
+  block 128 ENTRY
+    -> 126 val=0
+  block 126 +1 ... 49
+    -> 127 val=0
+  block 127 +49 ... 50
+    -> 129 EXIT val=0 inc=0
+  block 129 EXIT
+  paths: 1
+ func_id pc 0
+--------------
+  engine  - 1
+  counts:
+    [0] = 1	path: ENTRY +1 +49 EXIT

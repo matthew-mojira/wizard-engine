@@ -1,0 +1,193 @@
+// Copyright 2026 Wizard authors. All rights reserved.
+// See LICENSE for details of Apache 2.0 license.
+
+component PathInstrumentation {
+	// Appends an i32 frame variable to {func} and returns its index.
+	def newFrameVar(func: FuncDecl) -> int {
+		def index = if(func.frame_var_tags != null, func.frame_var_tags.length);
+		def tag = [BpTypeCode.I32.code];
+		func.frame_var_tags = if(func.frame_var_tags == null, tag, Arrays.concat(func.frame_var_tags, tag));
+		return index;
+	}
+}
+
+// Probe inserted at the last instruction of a block to handle profiling on all outgoing edges.
+class PathSiteProbe extends Probe {
+	def pathRegVar: int;  // index into the frame variables to hold the path register
+	def counts: PathCountsProbe; // the call sites of this function and their path counts
+
+	def var opcode: Opcode;
+	def var imm: BrOnCastImm;
+	def var edges: Array<PathProfilingEdge>; // the outgoing edges from this block
+
+	// bi must be set to this function
+	new(bi: BytecodeIterator, block: PathProfilingBlock, pathRegVar, counts) {
+		// skip dummy edges which don't get instrumentation
+		// addDummies appends them last, so the real edges are a prefix
+		edges = Ranges.dup(block.outgoing.send(Ranges.skipTrailing(_, PathProfilingEdge.isDummy)));
+
+		if (edges.length > 1) {
+			bi.at(block.last_instr_pc, -1);
+			opcode = bi.current();
+			match (opcode) {
+				BR_ON_CAST, BR_ON_CAST_FAIL => imm = bi.immptr().read_BrOnCastImm();
+				_ => ;
+			}
+		}
+		if (opcode == Opcode.BR_TABLE) Ranges.reverse(edges); // XXX br_table places edges backwards
+	}
+	def fire(loc: DynamicLoc) -> ProbeAction {
+		def accessor = loc.frame.getFrameAccessor();
+		def edge = selectEdge(accessor); // edge to be taken
+		def path = traverseEdge(accessor, edge);
+
+		if (path >= 0) // path completed
+			incCount(accessor, path);
+		return ProbeAction.Continue;
+	}
+
+	// Records one execution of {path}.
+	def incCount(accessor: FrameAccessor, path: int) {
+		def v = accessor.getFrameVar(counts.callSiteVar);
+		def site = Values.unbox_i(v);
+		counts.counts[site][path]++;
+	}
+
+	// Returns the edge the probed instruction is about to take, read from its operand.
+	private def selectEdge(accessor: FrameAccessor) -> PathProfilingEdge {
+		// a block with one outgoing edge always takes it
+		if (edges.length == 1) return edges[0];
+
+		def v = accessor.getOperand(0);
+		match (opcode) {
+			BR_TABLE => {
+				def u = Values.unbox_u(v);
+				return edges[if(u >= u32.!(edges.length), edges.length - 1, int.!(u))];
+			}
+			BR_ON_NULL => return edges[if(Values.isNull(v), 1, 0)];
+			BR_ON_NON_NULL => return edges[if(Values.isNull(v), 0, 1)];
+			BR_ON_CAST => return edges[if(Runtime.cast(accessor.func().instance, imm.null2(), imm.ht2, v), 1, 0)];
+			BR_ON_CAST_FAIL => return edges[if(Runtime.cast(accessor.func().instance, imm.null2(), imm.ht2, v), 0, 1)];
+			IF, BR_IF => return edges[if(Values.unbox_u(v) != 0, 1, 0)];
+			_ => return edges[0]; // no other instruction gives a block two or more edges
+		}
+	}
+	// Applies instrumentation of {edge}. Returns the path number if the path is completed or -1 if not.
+	private def traverseEdge(accessor: FrameAccessor, edge: PathProfilingEdge) -> int {
+		match (edge.instrumentation) {
+			None => ;
+			InitReg(value) => setR(accessor, value);
+			AddReg(value) => setR(accessor, getR(accessor) + value);
+			IncCount(index) => return index;
+			IncCountAtReg(offset) => return getR(accessor) + offset;
+			IncCountAndInitReg(offset, init) => {
+				def path = getR(accessor) + offset;
+				setR(accessor, init);
+				return path;
+			}
+		}
+		return -1; // no count
+	}
+	private def getR(accessor: FrameAccessor) -> int {
+		return Values.unbox_i(accessor.getFrameVar(pathRegVar));
+	}
+	private def setR(accessor: FrameAccessor, v: int) {
+		accessor.getWriter().setFrameVar(pathRegVar, Values.box_i(v));
+	}
+}
+
+// Fired at the start of a function and tracks, on function entry, the call site of this
+// function so that it gets the proper entry, and holds the per-call site path counts.
+class PathCountsProbe(module: Module, func: FuncDecl, profile: PathProfile) extends Probe {
+	def numPaths = profile.numPaths + profile.selfLoops.length;
+	def callSiteVar = PathInstrumentation.newFrameVar(func); // index of call site frame variable
+
+	// (func, pc) of the call sites TO this func, added as their first call enters
+	def sites = Vector<(FuncDecl, int)>.new();  // list of callers
+	def counts = Vector<Array<int>>.new();      // corresponding list of path counts
+
+	new() {
+		// add misc calls: the engine and host functions, which have no wasm frame
+		addSite((null, -1));
+	}
+
+	def fire(loc: DynamicLoc) -> ProbeAction {
+		def accessor = loc.frame.getFrameAccessor();
+		def site = siteOf(accessor.caller()); // get call site
+		accessor.getWriter().setFrameVar(callSiteVar, Values.box_i(site));
+		return ProbeAction.Continue;
+	}
+	// Returns the index of the call site that {caller} describes, adding it if new.
+	private def siteOf(caller: FrameLoc) -> int {
+		match (caller) {
+			Wasm(func, pc, frame) => {
+				for (i < sites.length) if (sites[i] == (func.decl, pc)) return i; // XXX: linear search
+				return addSite((func.decl, pc));
+			}
+			_ => return 0;
+		}
+	}
+	// Adds {site} and returns its index.
+	private def addSite(site: (FuncDecl, int)) -> int {
+		sites.put(site);
+		counts.put(Array<int>.new(numPaths));
+		return sites.length - 1;
+	}
+	// Returns the count of {path} summed over every call site.
+	def total(path: int) -> int {
+		var sum = 0;
+		for (i < counts.length) sum += counts[i][path];
+		return sum;
+	}
+	// Prints a table of the counts of every call site for each path that ran.
+	def putTable(out: TraceBuilder) {
+		def ran = Vector<int>.new();
+		for (k < profile.numPaths) {
+			if (total(k) > 0) ran.put(k);
+		}
+		def table = callSiteTable(ran);
+		def C = table.cells;
+		table.putTableHeader(out);
+		for (s < sites.length) {
+			def site = sites[s];
+			def row = counts[s];
+			if (site.0 == null) {
+				C[0].puts("engine");
+				C[1].puts("-");
+			} else {
+				C[0].putd(site.0.func_index);
+				C[1].putd(site.1);
+			}
+			for (j < ran.length) C[j + 2].putd(row[ran[j]]);
+			table.putTableRow(out);
+		}
+	}
+	// Returns an empty table with columns for the call site and each path in {ran}.
+	private def callSiteTable(ran: Vector<int>) -> TraceTable {
+		def cols = ran.length + 2;
+		def names = Array<string>.new(cols);
+		def widths = Array<int>.new(cols);
+		names[0] = "func_id";
+		names[1] = "pc";
+		for (j < ran.length) names[j + 2] = Strings.format1("%d", ran[j]);
+		for (i < cols) widths[i] = names[i].length;
+		def sb = StringBuilder.new();
+		for (s < sites.length) {
+			def site = sites[s];
+			def row = counts[s];
+			if (site.0 != null) {
+				sb.reset().putd(site.0.func_index);
+				if (sb.length > widths[0]) widths[0] = sb.length;
+				sb.reset().putd(site.1);
+				if (sb.length > widths[1]) widths[1] = sb.length;
+			}
+			for (j < ran.length) {
+				sb.reset().putd(row[ran[j]]);
+				if (sb.length > widths[j + 2]) widths[j + 2] = sb.length;
+			}
+		}
+		def table = TraceTable.new(names);
+		for (i < cols) table.cells[i].set(byte.!(widths[i]), Justification.RIGHT, Color.NONE);
+		return table;
+	}
+}

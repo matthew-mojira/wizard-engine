@@ -1,0 +1,20 @@
+;; Traps: an if whose then arm traps but is never taken, a function that always traps,
+;; and a function that traps after a branch. main calls it last, and the path of that call never completes.
+(module
+  (func $untaken_trap (export "untaken_trap") (param $x i32) (result i32)
+    (if (local.get $x) (then (unreachable)))
+    (i32.const 1))
+  (func $all_trap (export "all_trap") (result i32)
+    (unreachable))
+  (func $late_trap (export "late_trap") (param $x i32) (result i32)
+    (local $r i32)
+    (if (local.get $x)
+      (then (local.set $r (i32.const 1)))
+      (else (local.set $r (i32.const 2))))
+    (if (i32.eq (local.get $r) (i32.const 2)) (then (unreachable)))
+    (local.get $r))
+  (func (export "main")
+    (drop (call $untaken_trap (i32.const 0)))
+    (drop (call $late_trap (i32.const 1)))
+    (drop (call $late_trap (i32.const 0))))
+)

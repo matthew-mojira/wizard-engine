@@ -1,0 +1,58 @@
+// Implements a monitor that profiles dynamic execution paths through functions.
+def monitor_ = MonitorRegistry.add(
+	"path-profile", "Profiles dynamic execution paths through functions.",
+	PathProfilingMonitor.new());
+
+class PathProfilingMonitor extends Monitor {
+	// counts for each path
+	def entries = Vector<PathCountsProbe>.new();
+
+	def onParse(m: Module, err: ErrorGen) {
+		def bi = BytecodeIterator.new();
+		for (i < m.functions.length) {
+			def func: FuncDecl = m.functions[i];
+			if (func.imp != null) continue; // skip imported functions
+			def profile = PathProfile.new(func);
+			if (profile.success) {
+				// define entry probe for the function to get index for the per-call site path counts
+				def entry = PathCountsProbe.new(m, func, profile);
+				Instrumentation.insertFuncEntryProbe(m, func.func_index, entry);
+				entries.put(entry);
+
+				// place Ball-Larus instrumentation
+				def pathRegVar = PathInstrumentation.newFrameVar(func);
+				bi.reset(func);
+				profile.entry.dfs(fun (b: PathProfilingBlock) {
+					if (!b.instrumented()) return;
+					def probe = PathSiteProbe.new(bi, b, pathRegVar, entry);
+					// XXX can be combiend with the probe above? this is only for one probe on `ENTRY -> head` edge
+					if (b.last_instr_pc < 0) Instrumentation.insertFuncEntryProbe(m, func.func_index, probe);
+					else Instrumentation.insertLocalProbe(m, func.func_index, b.last_instr_pc, probe);
+				}, null, null);
+			}
+		}
+	}
+	def onFinish(i: Instance, r: Result) {
+		for (j < entries.length) {
+			def entry = entries[j];
+			def profile = entry.profile;
+			out.put1("func %q:", entry.func.render(entry.module.names, _)).ln();
+			out.puts("  CFG:").ln();
+			profile.printCfg(out);
+			out.put1("  paths: %d", profile.numPaths).ln();
+			entry.putTable(out);
+			// each path number with the route it denotes, so counts[k] can be read back to a route
+			out.puts("  counts:").ln();
+			for (k < profile.numPaths) {
+				out.put2("    [%d] = %d\tpath:", k, entry.total(k));
+				profile.renderPath(k, out);
+				out.ln();
+			}
+			// (Section 4.1) print the iteration count of each self loop
+			for (i < profile.selfLoops.length) {
+				def block = profile.selfLoops[i];
+				out.put3("  selfloop[block %d +%d] = %d", block.id, block.last_instr_pc, entry.total(profile.numPaths + i)).ln();
+			}
+		}
+	}
+}

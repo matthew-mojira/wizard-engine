@@ -177,7 +177,7 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 				var entry = func.sidetable.getCatchEntry(e.stp_pos);
 				e.handler_pc = entry.handler_pc;
 				e.stp_pos = entry.sidetable_pos;
-				e.vsp_slots = entry.val_stack_top + func.num_locals;
+				e.vsp_slots = entry.val_stack_top + func.num_locals + frame_var_tags.length;
 			}
 			result[site.0] = table;
 		}
