@@ -64,6 +64,9 @@ class BytecodeIterator {
 		if (Opcodes.isPrefix(b)) {
 			// Prefixed opcode, read LEB.
 			opcode = Opcodes.find(b, codeptr.read_uleb32());
+		} else if (Opcodes.attributes[b].FAST_CALL) {
+			// Fast call opcode, decoded as a call with the same immediate.
+			opcode = Opcode.CALL;
 		} else {
 			// Single byte opcode, done.
 			opcode = Opcodes.opcodes_no_prefix[b];
@@ -114,6 +117,8 @@ class BytecodeIterator {
 		}
 		// Handle single and multi-byte opcodes.
 		var opcode = if(Opcodes.isPrefix(b), Opcodes.find(b, codeptr.read_uleb32()), Opcodes.opcodes_no_prefix[b]);
+		def fast_call = Opcodes.attributes[b].FAST_CALL; // XXX should verify fast functions setting first?
+		if (fast_call) opcode = Opcode.CALL;
 
 		// Check for decode errors.
 		if (!codeptr.ok) return;
@@ -124,6 +129,13 @@ class BytecodeIterator {
 		if (probe) {
 			v.visitProbe(opcode);
 			codeptr.at(imm_pos);
+		}
+		// Dispatch fast calls to the visitor with their fast call index.
+		if (fast_call) {
+			def fast_index = Opcodes.fastCallIndexOf(b);
+			def func_index = codeptr.read_uleb31();
+			v.visit_FAST_CALL(fast_index, func_index);
+			return; // don't visit CALL afterward
 		}
 		// Perform dispatch to visitor for original opcode.
 		dispatch0(opcode, v);
