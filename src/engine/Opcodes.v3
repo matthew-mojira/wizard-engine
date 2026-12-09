@@ -1236,6 +1236,13 @@ class InstrTracer {
 			op = Opcodes.find(b, b2);
 			if (op == Opcode.INVALID) out.put2("%x %x <invalid>", b, b2);
 			else out.puts(op.mnemonic);
+		} else if (FastHandlerTuning.useFastFunctions && Opcodes.attributes[b].FAST_CALL) {
+			def index = Opcodes.fastCallIndexOf(b);
+			def fast_op = Opcodes.indexToFastCall(index);
+			def func_index = codeptr.read_uleb32();
+			out.puts(fast_op.mnemonic);
+			out.put1("[func=%d]", func_index);
+			return;
 		} else if (b == InternalOpcode.PROBE.code || b == InternalOpcode.WHAMM_PROBE.code || b == InternalOpcode.BREAK_PROBE.code) {
 			out.put1("<probe>", b);
 			return;
