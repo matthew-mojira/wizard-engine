@@ -717,6 +717,21 @@ enum InternalOpcode(code: u8, mnemonic: string) {
 	//PROBE_LIMIT
 	CRASH_EXEC(0xF0, "<crash-execution>"), // Used to induce an execution crash
 	CRASH_COMPILER(0xF1, "<crash-compiler>"), // Used to induce a compiler crash
+
+	// Straightlining guards
+	GUARD_IF_TRUE				(0xC5, "guard_if_true"),
+	GUARD_IF_FALSE				(0xC6, "guard_if_false"),
+	GUARD_BR_IF_TAKEN			(0xC7, "guard_br_if_taken"),
+	GUARD_BR_IF_FALLTHROUGH			(0xC8, "guard_br_if_fallthrough"),
+	GUARD_BR_ON_NULL_TAKEN			(0xC9, "guard_br_on_null_taken"),
+	GUARD_BR_ON_NULL_FALLTHROUGH		(0xCA, "guard_br_on_null_fallthrough"),
+	GUARD_BR_ON_NON_NULL_TAKEN		(0xCB, "guard_br_on_non_null_taken"),
+	GUARD_BR_ON_NON_NULL_FALLTHROUGH	(0xCC, "guard_br_on_non_null_fallthrough"),
+	GUARD_BR_ON_CAST_TAKEN			(0xCD, "guard_br_on_cast_taken"),
+	GUARD_BR_ON_CAST_FALLTHROUGH		(0xCE, "guard_br_on_cast_fallthrough"),
+	GUARD_BR_ON_CAST_FAIL_TAKEN		(0xCF, "guard_br_on_cast_fail_taken"),
+	GUARD_BR_ON_CAST_FAIL_FALLTHROUGH	(0xD7, "guard_br_on_cast_fail_fallthrough"),
+	GUARD_BR_TABLE				(0xD8, "guard_br_table"),
 }
 // Various computed attributes about opcodes.
 enum OpcodeAttribute {
@@ -725,7 +740,8 @@ enum OpcodeAttribute {
 	VALID,
 	CONSTANT,
 	EXTENDED_CONSTANT,
-	PROBE
+	PROBE,
+	GUARD
 }
 // A 256-entry page for dealing with prefixed opcodes.
 class OpcodePage(prefix: byte) {
@@ -817,6 +833,15 @@ component Opcodes {
 		attributes[InternalOpcode.PROBE.code] = OpcodeAttribute.INTERNAL | OpcodeAttribute.PROBE;
 		attributes[InternalOpcode.WHAMM_PROBE.code] = OpcodeAttribute.INTERNAL | OpcodeAttribute.PROBE;
 		attributes[InternalOpcode.BREAK_PROBE.code] = OpcodeAttribute.INTERNAL | OpcodeAttribute.PROBE;
+		for (op in [InternalOpcode.GUARD_IF_TRUE, InternalOpcode.GUARD_IF_FALSE,
+				InternalOpcode.GUARD_BR_IF_TAKEN, InternalOpcode.GUARD_BR_IF_FALLTHROUGH,
+				InternalOpcode.GUARD_BR_ON_NULL_TAKEN, InternalOpcode.GUARD_BR_ON_NULL_FALLTHROUGH,
+				InternalOpcode.GUARD_BR_ON_NON_NULL_TAKEN, InternalOpcode.GUARD_BR_ON_NON_NULL_FALLTHROUGH,
+				InternalOpcode.GUARD_BR_ON_CAST_TAKEN, InternalOpcode.GUARD_BR_ON_CAST_FALLTHROUGH,
+				InternalOpcode.GUARD_BR_ON_CAST_FAIL_TAKEN, InternalOpcode.GUARD_BR_ON_CAST_FAIL_FALLTHROUGH,
+				InternalOpcode.GUARD_BR_TABLE]) {
+			attributes[op.code] |= OpcodeAttribute.INTERNAL | OpcodeAttribute.GUARD;
+		}
 
 		for (op in [Opcode.END, Opcode.I32_CONST, Opcode.I64_CONST, Opcode.F32_CONST, Opcode.F64_CONST, Opcode.GLOBAL_GET,
 				Opcode.REF_NULL, Opcode.REF_FUNC, Opcode.STRUCT_NEW, Opcode.STRUCT_NEW_DEFAULT,
@@ -949,6 +974,20 @@ component Opcodes {
 	def isInternal(b: byte) -> bool {
 		for (op in InternalOpcode) if (op.code == b) return true;
 		return false;
+	}
+	def guardedOpcode(op: InternalOpcode) -> Opcode {
+		var real_op: Opcode;
+		match (op) {
+			GUARD_IF_TRUE, GUARD_IF_FALSE =>					real_op = Opcode.IF;
+			GUARD_BR_IF_TAKEN, GUARD_BR_IF_FALLTHROUGH =>				real_op = Opcode.BR_IF;
+			GUARD_BR_ON_NULL_TAKEN, GUARD_BR_ON_NULL_FALLTHROUGH =>			real_op = Opcode.BR_ON_NULL;
+			GUARD_BR_ON_NON_NULL_TAKEN, GUARD_BR_ON_NON_NULL_FALLTHROUGH =>		real_op = Opcode.BR_ON_NON_NULL;
+			GUARD_BR_ON_CAST_TAKEN, GUARD_BR_ON_CAST_FALLTHROUGH =>			real_op = Opcode.BR_ON_CAST;
+			GUARD_BR_ON_CAST_FAIL_TAKEN, GUARD_BR_ON_CAST_FAIL_FALLTHROUGH =>	real_op = Opcode.BR_ON_CAST_FAIL;
+			GUARD_BR_TABLE =>							real_op = Opcode.BR_TABLE;
+			_ => System.error("guardedOpcode", "internal opcode not of a guard type");
+		}
+		return real_op;
 	}
 	def stackDelta(func_sig: SigDecl, opcode: Opcode, parser: WasmParser) -> (int, int) {
 		var sig = opcode.sig;
@@ -1161,6 +1200,16 @@ class InstrTracer {
 			else out.puts(op.mnemonic);
 		} else if (b == InternalOpcode.PROBE.code || b == InternalOpcode.WHAMM_PROBE.code || b == InternalOpcode.BREAK_PROBE.code) {
 			out.put1("<probe>", b);
+			return;
+		} else if (Opcodes.attributes[b].GUARD) {
+			var guard: InternalOpcode;
+			for (g in InternalOpcode) {
+				if (g.code == b) {
+					guard = g;
+					break;
+				}
+			}
+			out.puts(guard.mnemonic); // FIXME does not print out br_table expected case
 			return;
 		} else {
 			out.put1("%x <invalid2>", b);
