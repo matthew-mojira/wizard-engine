@@ -119,6 +119,7 @@ component WasmMode {
 				for (monitor in monitors) monitor.onFinish(ins, t.0);
 				BasicTracing.reportPaths();
 				if (Trace.fast) PathInstrumentation.reportFastPaths(Trace.OUT, module);
+				if (Trace.fast) FastFunctions.putFastCallMatrix(Trace.OUT, module);
 			}
 		}
 		return exit_code;

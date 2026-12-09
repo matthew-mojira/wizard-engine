@@ -21,6 +21,12 @@ component PathInstrumentation {
 				for (k < totals.length) totals[k] += row[k];
 			}
 			out.put2("path profile of %q: %d paths", func.render(module.names, _), profile.numPaths).ln();
+			// skip the table and counts if no path or self loop was counted
+			var counted = false;
+			for (k < totals.length) {
+				if (totals[k] > 0) counted = true;
+			}
+			if (!counted) continue;
 			putFastTable(out, func, totals);
 			out.puts("counts:").ln();
 			for (k < profile.numPaths) {
