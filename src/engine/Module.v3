@@ -196,7 +196,8 @@ class FuncDecl(sig_index: int) extends Decl {
 	def callers: Vector<(FuncDecl, int)> = Vector.new();
 
 	def registerFastCaller(func: FuncDecl, pc: int) -> int {
-		def row = Array<int>.new(path_profile.numPaths + path_profile.selfLoops.length);
+		def num_paths = if(path_profile == null, 0, path_profile.numPaths + path_profile.selfLoops.length);
+		def row = Array<int>.new(num_paths);
 		counts = Arrays.append(row, counts);
 		def i = callers.length;
 		callers.put(func, pc);

@@ -167,9 +167,11 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 
 		if (fast && FastHandlerTuning.profileFastFunctions) {
 			profiling_blocks = Array.new(func.orig_bytecode.length);
-			func.path_profile.entry.dfs(fun (b: PathProfilingBlock) {
-				if (b.last_instr_pc >= 0 && b.instrumented()) profiling_blocks[b.last_instr_pc] = b;
-			}, null, null);
+			if (func.path_profile != null) {
+				func.path_profile.entry.dfs(fun (b: PathProfilingBlock) {
+					if (b.last_instr_pc >= 0 && b.instrumented()) profiling_blocks[b.last_instr_pc] = b;
+				}, null, null);
+			}
 		}
 
 		// Reset frame state
@@ -201,7 +203,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		it.dispatchLocalDecls(this);
 		pushFrameVars(func);
 		// initialize the state and tag of the path register frame variable
-		if (fast && FastHandlerTuning.profileFastFunctions) {
+		if (fast && FastHandlerTuning.profileFastFunctions && func.path_profile != null) {
 			path_reg_slot = local_base_sp + func.num_locals + u32.!(func.path_reg_var);
 			// THE PATH REGISTER IS ALWAYS STORED IN THE FRAME AND NEVER REGISTER ALLOCATED
 			if (masm.valuerep.tagged) masm.emit_mov_m_i(masm.tagAddr(path_reg_slot), ValueKind.I32.code);
