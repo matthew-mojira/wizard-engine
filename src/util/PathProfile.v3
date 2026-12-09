@@ -342,29 +342,42 @@ class PathProfile(func: FuncDecl) {
 		}
 		selfLoops = loops.extract();
 	}
-	def renderPath(k: int, out: TraceBuilder) {
-		var v = entry;
-		var dummy = false;
-		while (v != exit) {
-			var pick: PathProfilingEdge;
-			for (i < v.outgoing.length) {
-				def e = v.outgoing[i];
-				if (!e.isBackedge && e.val <= k && k < e.val + e.target.numPaths) {
-					pick = e;
+	// Returns the edges of path {path} in order, from the edge out of ENTRY to the edge into EXIT.
+	def getPathEdges(path: int) -> Array<PathProfilingEdge> {
+		def edges = Vector<PathProfilingEdge>.new();
+		var block = entry;
+		while (block != exit) {
+			var edge: PathProfilingEdge;
+			for (i < block.outgoing.length) {
+				def e = block.outgoing[i];
+				if (!e.isBackedge && e.val <= path && path < e.val + e.target.numPaths) {
+					edge = e;
 					break;
 				}
 			}
-			if (v == entry) {
-				if (pick.isDummy) out.puts(" BACKEDGE");
+			edges.put(edge);
+			path -= edge.val;
+			block = edge.target;
+		}
+		return edges.extract();
+	}
+
+	/////////////////////////////////
+	// Printing and rendering utils.
+	/////////////////////////////////
+	def renderPath(k: int, out: TraceBuilder) {
+		def edges = getPathEdges(k);
+		for (i < edges.length) {
+			def e = edges[i];
+			if (e.source == entry) {
+				if (e.isDummy) out.puts(" BACKEDGE");
 				else out.puts(" ENTRY");
 			} else {
-				out.put1(" +%d", v.bind_pos);
+				out.put1(" +%d", e.source.bind_pos);
 			}
-			dummy = pick.isDummy;
-			k -= pick.val;
-			v = pick.target;
 		}
-		if (dummy) out.puts(" BACKEDGE");
+		def last = edges[edges.length - 1];
+		if (last.isDummy) out.puts(" BACKEDGE");
 		else out.puts(" EXIT");
 	}
 	// Prints each block of the CFG and its outgoing edges, with their Val, increment and kind.
