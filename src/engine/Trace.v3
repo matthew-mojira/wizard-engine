@@ -24,6 +24,7 @@ component Trace {
 	var linking = false;
 	var whamm = false;
 	var fast = false;
+	var newfunc = false;
 
 	def OUT = TraceBuilder.new();
 	def STDOUT = System.write(1, _);

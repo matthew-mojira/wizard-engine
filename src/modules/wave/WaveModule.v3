@@ -80,12 +80,12 @@ class WaveInstance {
 	def new_func(sig_idx: i32, ptr: i32, len: i32) -> i32 {
 		/* get type signature */
 		if (sig_idx < 0 || sig_idx >= instance.heaptypes.length) {
-			if (Trace.validation) Trace.OUT.puts("wave.new_func error: sig_idx out of range").ln();
+			if (Trace.validation || Trace.newfunc) Trace.OUT.puts("wave.new_func error: sig_idx out of range").ln();
 			return -1;
 		}
 		def decl = instance.heaptypes[sig_idx];
 		if (!SigDecl.?(decl)) {
-			if (Trace.validation) Trace.OUT.puts("wave.new_func error: heaptype is not a SigDecl").ln();
+			if (Trace.validation || Trace.newfunc) Trace.OUT.puts("wave.new_func error: heaptype is not a SigDecl").ln();
 			return i32.view(-1);
 		}
 		def sig = SigDecl.!(decl);
@@ -93,7 +93,7 @@ class WaveInstance {
 		/* copy from memory */
 		def result: MaybeTrap<Array<byte>> = copyString(u32.view(ptr), u32.view(len));
 		if (result.trapped()) {
-			if (Trace.validation) Trace.OUT.puts("wave.new_func error: out-of-bounds memory access copying bytecode").ln();
+			if (Trace.validation || Trace.newfunc) Trace.OUT.puts("wave.new_func error: out-of-bounds memory access copying bytecode").ln();
 			return i32.view(-1);
 		}
 		def code: Array<byte> = result.result;
@@ -110,8 +110,20 @@ class WaveInstance {
 		match (cv.validateFunc(func, 0)) {
 			Ok => ;
 			Error(error_code, error_pos, error_msg) => {
-				if (Trace.validation) Trace.OUT.puts("wave.new_func error: ").puts(error_msg).ln();
+				if (Trace.validation || Trace.newfunc) Trace.OUT.puts("wave.new_func error: ").puts(error_msg).ln();
 				return int.view(-1);
+			}
+		}
+
+		/* trace */
+		if (Trace.newfunc) {
+			Trace.OUT.put2("wave.new_func: func %q: %q", func.render(instance.module.names, _), func.sig.render).ln();
+			def p = CfgPrinter.new();
+			def entries = p.compute(instance.module, func);
+			for (e in entries) {
+				Trace.OUT.sp();
+				e.render(p.lmax, 0, Trace.OUT);
+				Trace.OUT.ln();
 			}
 		}
 
@@ -120,7 +132,7 @@ class WaveInstance {
 
 		def idx = table.grow(1, Value.Ref(wf)); // rejected table.grow returns -1 which is already used to indicate error
 		if (idx < 0) {
-			if (Trace.validation) Trace.OUT.puts("wave.new_func error: table.grow rejected").ln();
+			if (Trace.validation || Trace.newfunc) Trace.OUT.puts("wave.new_func error: table.grow rejected").ln();
 		}
 		return idx;
 	}

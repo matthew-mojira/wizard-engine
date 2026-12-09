@@ -129,7 +129,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def omc = ObjectModelCompilers.instance;
 
 	// fast function path profiling
-	var profiling_blocks: Array<PathProfilingBlock>;
+	var profiling_blocks: Array<PathProfilingBlock>;  // last_instr_pc -> PROFILED blocks
 	var path_reg_slot: u32; // index in the abstract state of the path register frame variable
 
 	new() {
@@ -2455,14 +2455,14 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			targets[i] = l;
 		}
 		def key_reg = ensureReg(sv, state.sp);
-		def tmp = if(profilingEdge(it.pc, 0) != null, allocTmp(ValueKind.REF), NO_REG);
+		def tmp = if(profilingEdge(it.pc, 0) != null, /* any outgoing edge that instrumented from br_table? */
+				allocTmp(ValueKind.REF), NO_REG);
 		masm.emit_br_table_r(key_reg, targets);
 
 		for (depth < labels.length) {
 			var l = labels[depth];
 			if (l == null) continue;
 			masm.bindLabel(l);
-			// the edges are in reverse table order
 			def edge = profilingEdge(it.pc, depths.length - 1 - first_entries[depth]);
 			if (edge != null) emitPathInstrumentation(edge.instrumentation, tmp);
 			var target = state.getControl(u32.view(depth));
@@ -3240,7 +3240,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		if (edge == null || PathProfilingInstrumentation.None.?(edge.instrumentation))
 			return (PathProfilingInstrumentation.None, NO_REG);
 
-		// alloc temp reg and instrument this edge
+		// alloc temp reg for edge instrumentation
 		def tmp = allocTmp(ValueKind.REF);
 		return (edge.instrumentation, tmp);
 	}
