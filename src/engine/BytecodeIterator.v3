@@ -76,7 +76,14 @@ class BytecodeIterator {
 		imm_pos = codeptr.pos;
 
 		// Skip immediates.
-		codeptr.skip_immediates(opcode.imms);
+		if (Opcodes.attributes[codeptr.data[pc]].GUARD) {
+			// a guard may keep metadata in its immediates, so skip the original ones
+			origptr.at(imm_pos);
+			origptr.skip_immediates(opcode.imms);
+			codeptr.at(origptr.pos);
+		} else {
+			codeptr.skip_immediates(opcode.imms);
+		}
 		return opcode;
 	}
 	// Dispatches on the local declarations, if at the start of the function.
@@ -107,12 +114,14 @@ class BytecodeIterator {
 		// Read the first byte of the opcode.
 		var b = codeptr.read1();
 		var probe = false;
+		var guard = false;
 		if (Opcodes.attributes[b].PROBE) {
 			// Handle probe opcode.
 			probe = true;
 			b = func.orig_bytecode[pc];
 		} else if (Opcodes.attributes[b].GUARD) {
 			// Handle guard opcode.
+			guard = true;
 			b = func.orig_bytecode[pc];
 		}
 		// Handle single and multi-byte opcodes.
@@ -127,6 +136,47 @@ class BytecodeIterator {
 		if (probe) {
 			v.visitProbe(opcode);
 			codeptr.at(imm_pos);
+		}
+		// Call visitor for guards.
+		if (guard) {
+			var g: InternalOpcode;
+			for (x in InternalOpcode) {
+				if (x.code == codeptr.data[pc]) {
+					g = x;
+					break;
+				}
+			}
+			// A guard may keep metadata in its immediates, so its original immediates are read instead.
+			def ip = origptr.reset(func.orig_bytecode, imm_pos, func.orig_bytecode.length);
+			var btc: BlockTypeCode;
+			var depth: u31;
+			var cast: BrOnCastImm;
+			var labels: Array<u31>;
+			match (opcode) {
+				IF => btc = ip.read_BlockTypeCode();
+				BR_IF, BR_ON_NULL, BR_ON_NON_NULL => depth = ip.read_uleb31();
+				BR_ON_CAST, BR_ON_CAST_FAIL => cast = ip.read_BrOnCastImm();
+				BR_TABLE => {
+					// the depth of an entry on the path follows the count, which the guard keeps
+					def mp = imm.reset(codeptr.data, imm_pos, codeptr.limit);
+					mp.read_uleb31();
+					depth = mp.read_uleb31();
+					labels = ip.read_labels();
+				}
+				_ => ;
+			}
+			codeptr.at(ip.pos);
+			match (opcode) {
+				IF =>			v.visit_GUARD_IF(btc, g == InternalOpcode.GUARD_IF_TRUE);
+				BR_IF =>		v.visit_GUARD_BR_IF(depth, g == InternalOpcode.GUARD_BR_IF_TAKEN);
+				BR_ON_NULL =>		v.visit_GUARD_BR_ON_NULL(depth, g == InternalOpcode.GUARD_BR_ON_NULL_TAKEN);
+				BR_ON_NON_NULL =>	v.visit_GUARD_BR_ON_NON_NULL(depth, g == InternalOpcode.GUARD_BR_ON_NON_NULL_TAKEN);
+				BR_ON_CAST =>		v.visit_GUARD_BR_ON_CAST(cast, g == InternalOpcode.GUARD_BR_ON_CAST_TAKEN);
+				BR_ON_CAST_FAIL =>	v.visit_GUARD_BR_ON_CAST_FAIL(cast, g == InternalOpcode.GUARD_BR_ON_CAST_FAIL_TAKEN);
+				BR_TABLE =>		v.visit_GUARD_BR_TABLE(labels, depth);
+				_ => ;
+			}
+			return;
 		}
 		// Perform dispatch to visitor for original opcode.
 		dispatch0(opcode, v);

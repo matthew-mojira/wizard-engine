@@ -49,6 +49,16 @@ class BytecodeVisitor {
 	// If probes exist in the code, this method will be called before the visit method for the instruction.
 	// Override this method to handle a probe inserted before an instruction.
 	def visitProbe(orig_op: Opcode)			{ }
+
+	// Visit methods for each guard. The guard visitors are called instead of the underlying (guarded) instruction.
+	// {taken} says whether the path takes the branch, and {expected} is the condition the path expects for an if.
+	def visit_GUARD_IF		(btc: BlockTypeCode, expected: bool)		{ visit_IF(btc); }
+	def visit_GUARD_BR_IF		(depth: u31, taken: bool)			{ visit_BR_IF(depth); }
+	def visit_GUARD_BR_ON_NULL	(label: u31, taken: bool)			{ visit_BR_ON_NULL(label); }
+	def visit_GUARD_BR_ON_NON_NULL	(label: u31, taken: bool)			{ visit_BR_ON_NON_NULL(label); }
+	def visit_GUARD_BR_ON_CAST	(imm: BrOnCastImm, taken: bool)			{ visit_BR_ON_CAST(imm); }
+	def visit_GUARD_BR_ON_CAST_FAIL	(imm: BrOnCastImm, taken: bool)			{ visit_BR_ON_CAST_FAIL(imm); }
+	def visit_GUARD_BR_TABLE	(labels: Range<u31>, depth: u31)		{ visit_BR_TABLE(labels); }
 	
 	// Visit methods for each opcode.
 	// Override these methods to handle a single instruction.
