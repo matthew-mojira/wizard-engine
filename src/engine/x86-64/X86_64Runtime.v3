@@ -97,6 +97,22 @@ component X86_64Runtime {
 			}
 		}
 	}
+	def runtime_DEOPT(stack: NativeStack, func: WasmFunction, pc: int, inlined: int) {
+		func.decl.cur_bytecode[pc] = func.decl.orig_bytecode[pc]; // remove DEOPT_COMPILER instruction
+		var sfp = stack.rsp + Pointer.SIZE;
+		var handle = NativeFrameHandles.from(sfp);
+		handle.deoptTo(func.decl, pc);
+		handle.redirectToInterpreter();
+		def bi = BytecodeIterator.new();
+		for (i < inlined) {
+			sfp += NativeInterpreterFrame.size + Pointer.SIZE; // ret addr
+			handle = NativeFrameHandles.from(sfp);
+			def decl = handle.wasm_func().decl;
+			bi.reset(decl).at(handle.curpc(), -1).current();
+			handle.deoptTo(decl, bi.nextPc());
+			handle.redirectToInterpreterCallReturn();
+		}
+	}
 	def runtime_THROW(stack: NativeStack, instance: Instance, tag_index: u31) -> Throwable {
 		var tag = instance.tags[tag_index];
 		var args = stack.popN(tag.sig.params);
