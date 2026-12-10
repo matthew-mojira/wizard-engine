@@ -71,6 +71,16 @@ class Straightliner(func: FuncDecl) {
 	// Overwrites the first byte of a conditional branch with the guard whose condition sends the branch along {e}.
 	private def writeGuard(e: PathProfilingEdge) {
 		def outgoing = e.source.outgoing;
+		// inhibit guard if all edges go to the same block
+		var shared = true;
+		for (i < outgoing.length) {
+			if (outgoing[i].target != e.target) {
+				shared = false;
+				break;
+			}
+		}
+		if (shared) return;
+
 		var guard: InternalOpcode;
 		match (bi.current()) {
 			IF		=> guard = if(e == outgoing[1], InternalOpcode.GUARD_IF_TRUE, InternalOpcode.GUARD_IF_FALSE);
@@ -81,9 +91,20 @@ class Straightliner(func: FuncDecl) {
 			BR_ON_CAST_FAIL	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_CAST_FAIL_TAKEN, InternalOpcode.GUARD_BR_ON_CAST_FAIL_FALLTHROUGH);
 			BR_TABLE	=> {
 				guard = InternalOpcode.GUARD_BR_TABLE;
-				// TODO insert case to guard on for br_table (if not default)
+				def ip = bi.immptr();
+				def count: int = ip.read_uleb31();
+				def pos = ip.pos; // start of labels area
+				for (i < count + 1) {
+					def label_pos = ip.pos;
+					ip.read_uleb31(); // skip depth
+					if (outgoing[count - i].target == e.target) {
+						// copy the bytes of this label over the first label
+						ArrayUtil.copyInto(code, pos, func.cur_bytecode, label_pos, ip.pos);
+						break;
+					}
+				}
 			}
-			_		=> return; // fallthrough
+			_ => return; // fallthrough
 		}
 		code[bi.pc] = guard.code;
 	}
