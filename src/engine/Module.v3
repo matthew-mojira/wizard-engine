@@ -209,6 +209,11 @@ class FuncDecl(sig_index: int) extends Decl {
 		if (cur_bytecode == orig_bytecode) return;
 		cur_bytecode[pc] = orig_bytecode[pc];
 	}
+	// Sets the current bytecode to a copy of the code that {straightliner} straightlined along path {path}.
+	def setStraightlined(path: int) {
+		// FIXME check if this exists and is valid
+		cur_bytecode = Arrays.dup(straightliner.straightlined[path]);
+	}
 	def reset() -> this {
 		if (cur_bytecode == orig_bytecode) return;
 		ArrayUtil.copyInto(cur_bytecode, 0, orig_bytecode, 0, orig_bytecode.length);

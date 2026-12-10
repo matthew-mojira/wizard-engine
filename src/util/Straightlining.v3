@@ -26,16 +26,16 @@ class Straightliner(func: FuncDecl) {
 		// actually run the straightlining for this path
 		def edges = func.path_profile.getPathEdges(path);
 		code = Arrays.dup(func.orig_bytecode);
-		
+
 		open.clear();
 		open.push(true); // block closed by function end
 
 		bi.reset(func);
 		bi.current(); // skip the local declarations
 
-		for (e in edges) {
-			def block = e.target;  // skips ENTRY which is a dummy block anyway
+		for (e in edges[1 ...]) { // skips ENTRY -> first real block
 			// because there are no backedges (yet) supported, `pc` of each block is strictly increasing
+			def block = e.source;
 
 			// off-path instructions between end of last kept block and start of this block
 			while (bi.pc < block.bind_pos) {
@@ -45,6 +45,7 @@ class Straightliner(func: FuncDecl) {
 			// all instructions in the block (on the path)
 			while (bi.pc < block.end) {
 				keepOnPath();
+				if (bi.pc == block.last_instr_pc) writeGuard(e); // guard branch instructions
 				bi.next();
 			}
 		}
@@ -52,7 +53,7 @@ class Straightliner(func: FuncDecl) {
 			rewriteOffPath();
 			bi.next();
 		}
-		
+
 		// TODO re-validate this code? We don't have to because the original code is assumed to be valid
 		// and our program transformation should always be valid, but it could be a useful sanity check.
 
@@ -66,6 +67,25 @@ class Straightliner(func: FuncDecl) {
 			END => open.pop();
 			_ => ;
 		}
+	}
+	// Overwrites the first byte of a conditional branch with the guard whose condition sends the branch along {e}.
+	private def writeGuard(e: PathProfilingEdge) {
+		def outgoing = e.source.outgoing;
+		var guard: InternalOpcode;
+		match (bi.current()) {
+			IF		=> guard = if(e == outgoing[1], InternalOpcode.GUARD_IF_TRUE, InternalOpcode.GUARD_IF_FALSE);
+			BR_IF		=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_IF_TAKEN, InternalOpcode.GUARD_BR_IF_FALLTHROUGH);
+			BR_ON_NULL	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_NULL_TAKEN, InternalOpcode.GUARD_BR_ON_NULL_FALLTHROUGH);
+			BR_ON_NON_NULL	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_NON_NULL_TAKEN, InternalOpcode.GUARD_BR_ON_NON_NULL_FALLTHROUGH);
+			BR_ON_CAST	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_CAST_TAKEN, InternalOpcode.GUARD_BR_ON_CAST_FALLTHROUGH);
+			BR_ON_CAST_FAIL	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_CAST_FAIL_TAKEN, InternalOpcode.GUARD_BR_ON_CAST_FAIL_FALLTHROUGH);
+			BR_TABLE	=> {
+				guard = InternalOpcode.GUARD_BR_TABLE;
+				// TODO insert case to guard on for br_table (if not default)
+			}
+			_		=> return; // fallthrough
+		}
+		code[bi.pc] = guard.code;
 	}
 	private def rewriteOffPath() {
 		def op = bi.current();
