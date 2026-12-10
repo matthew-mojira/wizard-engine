@@ -12,7 +12,6 @@ class StraightlineMonitor extends Monitor {
 	def var module: Module;
 	def var func: FuncDecl;
 	def var straightliner: Straightliner;
-	def paths = Vector<int>.new();		// the path numbers straightlined
 
 	def onParse(m: Module, err: ErrorGen) {
 		module = m;
@@ -29,40 +28,23 @@ class StraightlineMonitor extends Monitor {
 		if (path >= numPaths) System.error("StraightlineMonitor", Strings.format2("path %d out of range, the function has %d paths", path, numPaths));
 
 		if (path >= 0) {
-			straightlinePath(path);
+			straightliner.run(path);
 		} else {
 			// straightline all paths
-			for (k < numPaths) straightlinePath(k);
+			for (k < numPaths) straightliner.run(k);
 		}
 	}
 	def onFinish(i: Instance, r: Result) {
 		out.beginColor(Color.FUNC).put1("func %q:", func.render(module.names, _)).endColors().ln();
 		printListing();
-		for (j < paths.length) {
-			out.put1("  path %d:", paths[j]).ln();
-			func.setStraightlined(paths[j]);
+		for (j < straightliner.straightlined.length) {
+			if (straightliner.straightlined[j] == null) continue; // not straightlined
+			out.put1("  path %d:", j).ln();
+			func.setStraightlined(j);
 			printListing();
 		}
 		func.reset();
 	}
-	// Straightlines path {path}.
-	private def straightlinePath(path: int) {
-		straightliner.run(path);
-
-		// XXX validation does not accept guards yet
-		// def ext = Extension.set.all;
-		// def limits = Limits.new().set(ext);
-		// def errgen = ErrorGen.new(module.filename);
-		// def validator = CodeValidator.new(ext, limits, module, errgen);
-		// match (validator.validateStraightlined(func, path)) {
-		// 	Ok => ;
-		// 	Error(error_code, error_pos, error_msg) => System.error("StraightlineMonitor", Strings.format2("failed to validate at +%d: %s", error_pos, error_msg));
-		// }
-
-		paths.put(path);
-	}
-	// Prints the current bytecode of {func} with its branch arrows. A line whose byte differs from the
-	// original bytecode at the same pc is yellow if it is a guard, and gray otherwise.
 	private def printListing() {
 		def p = CfgPrinter.new();
 		def entries = p.compute(module, func);
