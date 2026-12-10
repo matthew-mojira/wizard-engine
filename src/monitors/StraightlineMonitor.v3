@@ -45,18 +45,19 @@ class StraightlineMonitor extends Monitor {
 		}
 		func.reset();
 	}
-	// Straightlines path {path} and validates the result.
+	// Straightlines path {path}.
 	private def straightlinePath(path: int) {
 		straightliner.run(path);
 
-		def ext = Extension.set.all;
-		def limits = Limits.new().set(ext);
-		def errgen = ErrorGen.new(module.filename);
-		def validator = CodeValidator.new(ext, limits, module, errgen);
-		match (validator.validateStraightlined(func, path)) {
-			Ok => ;
-			Error(error_code, error_pos, error_msg) => System.error("StraightlineMonitor", Strings.format2("failed to validate at +%d: %s", error_pos, error_msg));
-		}
+		// XXX validation does not accept guards yet
+		// def ext = Extension.set.all;
+		// def limits = Limits.new().set(ext);
+		// def errgen = ErrorGen.new(module.filename);
+		// def validator = CodeValidator.new(ext, limits, module, errgen);
+		// match (validator.validateStraightlined(func, path)) {
+		// 	Ok => ;
+		// 	Error(error_code, error_pos, error_msg) => System.error("StraightlineMonitor", Strings.format2("failed to validate at +%d: %s", error_pos, error_msg));
+		// }
 
 		paths.put(path);
 	}

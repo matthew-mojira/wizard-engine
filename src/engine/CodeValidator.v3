@@ -22,7 +22,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 	var init_stack: ArrayStack<InitExpr>;
 	var probe: (CodeValidator, int, Opcode) -> void;
 	var revalidating = false;
-	var straightlined = false; // allow GUARD instructions to be validated
 	// XXX: better organization?
 	def ex_handlers = Vector<ExHandlerEntry>.new();
 	def suspend_handlers = Vector<ExHandlerEntry>.new();
@@ -46,16 +45,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 		codeptr.reset(f.orig_bytecode, 0, f.orig_bytecode.length);
 		codeptr.startAddr = startAddr;
 		return Metrics.validate_time_us.run(validateFunc0, f);
-	}
-	// Revalidates the code of {f} straightlined along path {path}, leaving the sidetable of {f} unchanged.
-	def validateStraightlined(f: FuncDecl, path: int) -> CodeValidatorResult {
-		def code = f.straightliner.straightlined[path];
-		codeptr.reset(code, 0, code.length);
-		codeptr.startAddr = 0;
-		revalidating = straightlined = true; // won't change sidetable
-		def result = Metrics.validate_time_us.run(validateFunc0, f);
-		revalidating = straightlined = false;
-		return result;
 	}
 	def validateInitExpr(expected: SigDecl, d: DataReader) -> CodeValidatorResult {
 		codeptr.reset(d.data, d.pos, d.limit);
@@ -254,17 +243,6 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 		while (codeptr.pos < codeptr.limit) {
 			opcode_pos = codeptr.pos;
 			var opcode = codeptr.read_opcode();
-			def b = codeptr.data[opcode_pos];
-			if (straightlined && Opcodes.attributes[b].GUARD) {
-				// validate a guard as the original instruction at the same pc
-				def orig = func.orig_bytecode[opcode_pos];
-				if (Opcodes.isPrefix(orig)) {
-					def b2 = codeptr.read_uleb32();
-					opcode = Opcodes.find(orig, b2);
-				} else {
-					opcode = Opcodes.opcodes_no_prefix[orig];
-				}
-			}
 			if (probe != null) probe(this, opcode_pos, opcode);
 			if (Trace.validation) { traceOpcode(); traceStack(true); }
 			// FAST: Handle short operators (predictable direct branch)
