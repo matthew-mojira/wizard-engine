@@ -2748,6 +2748,104 @@ class X86_64InterpreterGen(ic: X86_64InterpreterCode, w: DataWriter) {
 			asm.sub_r_i(origIp, 1);
 			genDispatch0(origIp.indirect(), dispatchTables[0].1, false);
 		}
+		genGuardHandlers();
+	}
+	// Handlers for straightlining guards. Each checks its condition on the top of the stack without
+	// popping it, crashes if the condition fails, and otherwise dispatches the original instruction.
+	// XXX: a probe inserted on a guard dispatches the original instruction and skips the guard
+	def genGuardHandlers() {
+		var guardPass = X86_64Label.new();
+		var guardFail = X86_64Label.new();
+
+		for (t in [
+			(InternalOpcode.GUARD_IF_TRUE, C.Z),
+			(InternalOpcode.GUARD_IF_FALSE, C.NZ),
+			(InternalOpcode.GUARD_BR_IF_TAKEN, C.Z),
+			(InternalOpcode.GUARD_BR_IF_FALLTHROUGH, C.NZ)]) {
+			bindHandlerInternal(t.0);
+			asm.d.cmp_m_i(vsph[-1].value, 0);
+			asm.jc_rel_far(t.1, guardFail);
+			asm.jmp_rel_far(guardPass);
+		}
+		for (t in [
+			(InternalOpcode.GUARD_BR_ON_NULL_TAKEN, C.NZ),
+			(InternalOpcode.GUARD_BR_ON_NULL_FALLTHROUGH, C.Z),
+			(InternalOpcode.GUARD_BR_ON_NON_NULL_TAKEN, C.Z),
+			(InternalOpcode.GUARD_BR_ON_NON_NULL_FALLTHROUGH, C.NZ)]) {
+			bindHandlerInternal(t.0);
+			asm.q.cmp_m_i(vsph[-1].value, 0);
+			asm.jc_rel_far(t.1, guardFail);
+			asm.jmp_rel_far(guardPass);
+		}
+		for (t in [
+			(InternalOpcode.GUARD_BR_ON_CAST_TAKEN, C.Z),
+			(InternalOpcode.GUARD_BR_ON_CAST_FALLTHROUGH, C.NZ),
+			(InternalOpcode.GUARD_BR_ON_CAST_FAIL_TAKEN, C.NZ),
+			(InternalOpcode.GUARD_BR_ON_CAST_FAIL_FALLTHROUGH, C.Z)]) {
+			bindHandlerInternal(t.0);
+			computeCurIpFromIp(-1);
+			genSkipLeb();			// skip the sub-opcode of the cast branch
+			var nullable_reg = r_tmp4;
+			asm.movbzx_r_m(nullable_reg, r_ip.indirect());
+			asm.q.add_r_i(r_ip, 1);
+			genSkipLeb();			// skip target label
+			genSkipLeb();			// skip src heaptype
+			genReadSleb32_inline(r_tmp1);	// read dest heaptype
+			computePcFromCurIp();
+			masm.emit_get_curstack(xenv.tmp3);
+			saveCallerIVars();
+			callRuntime(refRuntimeCall(X86_64RT.runtime_doCast), [r_tmp3, r_instance, nullable_reg, r_tmp1], false);
+			restoreCurPcFromFrame();
+			asm.cmpb_r_i(G(Target.V3_RET_GPRS[0]), 0);
+			restoreCallerIVars();
+			asm.jc_rel_far(t.1, guardFail); // XXX: relies on no changes to flags
+			// recompute ip to just after the guard byte
+			asm.movq_r_m(r_tmp1, m_code);
+			asm.lea(r_ip, X86_64Addr.new(r_tmp1, r_curpc, 1, 1 + offsets.Array_contents));
+			asm.jmp_rel_far(guardPass);
+		}
+		bindHandlerInternal(InternalOpcode.GUARD_BR_TABLE); {
+			// the bitmap after the entry count has one bit per entry and then one for the default
+			var index = r_tmp0; // RCX, for the shift below
+			var count = r_tmp1;
+			var saved_ip = r_tmp3;
+			var bits = r_tmp4;
+			// the sidetable entry holds the number of labels, including the default
+			asm.movd_r_m(count, r_stp.plus(Sidetable_BrEntry.pc_delta.offset));
+			asm.d.dec_r(count);
+			asm.movd_r_m(index, vsph[-1].value);
+			asm.d.cmp_r_r(index, count);
+			var inRange = X86_64Label.new();
+			asm.jc_rel_near(C.C, inRange);
+			asm.movd_r_r(index, count); // an index past the entries selects the default
+			asm.bind(inRange);
+			asm.movq_r_r(saved_ip, r_ip);
+			genSkipLeb();			// skip the entry count
+			asm.movd_r_r(bits, index);
+			asm.d.shr_r_i(bits, 3);
+			asm.movbzx_r_m(bits, r_ip.plusR(bits, 1, 0));
+			asm.movq_r_r(r_ip, saved_ip);
+			asm.d.and_r_i(index, 7);
+			asm.d.shr_r_cl(bits);
+			asm.d.test_r_i(bits, 1);
+			asm.jc_rel_far(C.Z, guardFail);
+			asm.jmp_rel_far(guardPass);
+		}
+
+		// The guard passed, so dispatch the original instruction at this pc.
+		asm.bind(guardPass);
+		var pc = r_tmp1; // = IP - CODE
+		asm.movq_r_r(pc, r_ip);
+		asm.sub_r_m(pc, m_code);
+		var origIp = r_tmp0; // FUNC_DECL.orig_bytecode + pc - 1
+		asm.movq_r_m(origIp, r_func_decl.plus(offsets.FuncDecl_orig_bytecode));
+		asm.add_r_r(origIp, pc);
+		asm.sub_r_i(origIp, 1);
+		genDispatch0(origIp.indirect(), dispatchTables[0].1, false);
+
+		// The guard failed.
+		asm.bind(guardFail);
+		masm.emit_intentional_crash();
 	}
 	def genGlobalProbeSupport() {
 		var offset = w.atEnd().pos;
