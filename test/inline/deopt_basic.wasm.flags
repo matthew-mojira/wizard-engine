@@ -1,0 +1,1 @@
+--expose=wizeng --monitors=deopt{func=2,pc=60}

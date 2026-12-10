@@ -1,0 +1,1 @@
+--expose=wizeng --inline-max-depth=1 --monitors=deopt{func=2,pc=15}
