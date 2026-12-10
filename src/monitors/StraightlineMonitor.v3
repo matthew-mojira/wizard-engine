@@ -29,6 +29,7 @@ class StraightlineMonitor extends Monitor {
 
 		if (path >= 0) {
 			straightliner.run(path);
+			func.setStraightlined(path);
 		} else {
 			// straightline all paths
 			for (k < numPaths) straightliner.run(k);
@@ -48,14 +49,29 @@ class StraightlineMonitor extends Monitor {
 	private def printListing() {
 		def p = CfgPrinter.new();
 		def entries = p.compute(module, func);
+		def bi = BytecodeIterator.new().reset(func);
 		for (e in entries) {
 			def replaced = e.pc >= 0 && func.cur_bytecode[e.pc] != func.orig_bytecode[e.pc];
 			def guard = replaced && Opcodes.attributes[func.cur_bytecode[e.pc]].GUARD;
+			// control flow instructions, and unreachable and return, get their own colors
+			var control = false;
+			var leaves = false;
+			if (e.pc >= 0) {
+				bi.at(e.pc, -1);
+				match (bi.current()) {
+					BLOCK, LOOP, IF, ELSE, END, BR, BR_IF, BR_TABLE,
+						BR_ON_NULL, BR_ON_NON_NULL, BR_ON_CAST, BR_ON_CAST_FAIL => control = true;
+					UNREACHABLE, RETURN => leaves = true;
+					_ => ;
+				}
+			}
 			if (guard) out.beginColor(Color.MEDIUM);
 			else if (replaced) out.beginColor(Color.INACTIVE);
+			else if (control) out.beginColor(Color.SOURCE);
+			else if (leaves) out.beginColor(Color.HIGH);
 			out.puts("    ");
 			e.render(p.lmax, p.rmax, out);
-			if (replaced) out.endColors();
+			if (replaced || control || leaves) out.endColors();
 			out.ln();
 		}
 	}
