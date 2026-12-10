@@ -91,7 +91,7 @@ class CfgPrinter extends BytecodeVisitor {
 
 			var first = if(targets.length > 0, targets[0], -1);
 			makeEdges(prev, before, after, first);
-			bi.traceOrig(ibuf, module, tracer);
+			bi.trace(ibuf, module, tracer); // XXX change me back!
 			putEntry(bi.pc, ibuf.toString());
 
 			for (i = 1; i < targets.length; i++) {
