@@ -114,6 +114,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	var osr_state: Array<SpcVal>;
 	var osr_loop_label: MasmLabel;
 	var osr_entry_label: MasmLabel;
+	var delay_deopt = false;
 	var ret_label: MasmLabel;
 	var last_probe = 0;
 	var skip_to_end: bool;
@@ -155,6 +156,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		success = true;
 		osr_offset = -1;
 		osr_state = null;
+		delay_deopt = false;
 		handler_dest_info.clear();
 		handler_dest_info.resize(func.handlers.handler_dests.length);
 
@@ -214,6 +216,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		while (it.more() && success) {
 			if (Trace.compiler) traceOpcodeAndStack(false);
 			last_probe = 0;
+			delay_deopt = false;
 			masm.source_loc = it.pc;
 			it.dispatch(this);
 			unrefRegs();
@@ -697,6 +700,31 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def visit_CRASH_COMPILER() {
 		System.error("WizengError", "encountered crash-compiler opcode");
 	}
+	def visit_DEOPT_COMPILER(orig_op: Opcode) {
+		if (orig_op == Opcode.LOOP || orig_op == Opcode.END) {
+			delay_deopt = true;
+			return;	
+		}
+		emitDeopt();
+	}
+
+	def emitDeopt() {
+		delay_deopt = false;
+		var inlined = 0;
+		if (isInlined()) {
+			def frames = snapshotFrames();
+			inlined = frames.length - 1;
+			emitReconstructStackFrames(frames);
+		}
+		state.emitSaveAll(resolver, SpillMode.SAVE_ONLY);
+		emitCommitVsp(regs.vsp);
+		emitPushStackRsp(regs.runtime_arg0);
+		masm.emit_mov_r_m(ValueKind.REF, regs.runtime_arg1, frame.wasm_func_slot);
+		masm.emit_mov_r_i(regs.runtime_arg2, it.pc);
+		masm.emit_mov_r_i(regs.runtime_arg3, inlined);
+		masm.emit_call_runtime_DEOPT();
+		masm.emit_intentional_crash(); // don't come back now
+	}
 	def visit_UNREACHABLE() {
 		emitTrap(TrapReason.UNREACHABLE);
 		setUnreachable();
@@ -715,6 +743,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		state.prepareLoop(resolver);
 		masm.bindLabel(ctl_top.label);
 		emitProbe();
+		if (delay_deopt) emitDeopt();
 		if (it.pc == osr_pc && !isInlined()) {
 			osr_state = state.ctl_stack.peek().copyMerge();
 			osr_loop_label = masm.newLabel(it.pc);
@@ -792,6 +821,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			return;
 		}
 		emitProbe();
+		if (delay_deopt) emitDeopt();
 	}
 	def visit_BR(depth: u31) {
 		var target = state.getControl(depth);
@@ -916,6 +946,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		while (it.more() && success) {
 			if (Trace.compiler) traceOpcodeAndStack(false);
 			last_probe = 0;
+			delay_deopt = false;
 			masm.source_loc = it.pc;
 			masm.current_fid = func.func_index;
 			it.dispatch(this);

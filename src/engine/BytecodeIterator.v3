@@ -56,7 +56,8 @@ class BytecodeIterator {
 
 		// Read the first byte of the code.
 		var b = codeptr.read1();
-		if (Opcodes.attributes[b].PROBE || Opcodes.attributes[b].GUARD) { // probe or guard is inserted here
+		// probe, guard or deopt (overwriting) instruction
+		if (Opcodes.attributes[b].PROBE || Opcodes.attributes[b].GUARD || b == InternalOpcode.DEOPT_COMPILER.code) {
 			b = origptr.reset(func.orig_bytecode, pc, func.orig_bytecode.length).read1();
 		}
 		// Query opcode attributes array.
@@ -115,6 +116,7 @@ class BytecodeIterator {
 		var b = codeptr.read1();
 		var probe = false;
 		var guard = false;
+		var deopt = false;
 		if (Opcodes.attributes[b].PROBE) {
 			// Handle probe opcode.
 			probe = true;
@@ -122,6 +124,9 @@ class BytecodeIterator {
 		} else if (Opcodes.attributes[b].GUARD) {
 			// Handle guard opcode.
 			guard = true;
+			b = func.orig_bytecode[pc];
+		} else if (b == InternalOpcode.DEOPT_COMPILER.code) {
+			deopt = true;
 			b = func.orig_bytecode[pc];
 		}
 		// Handle single and multi-byte opcodes.
@@ -177,6 +182,10 @@ class BytecodeIterator {
 				_ => ;
 			}
 			return;
+		}
+		if (deopt) {
+			v.visit_DEOPT_COMPILER(opcode);
+			codeptr.at(imm_pos);
 		}
 		// Perform dispatch to visitor for original opcode.
 		dispatch0(opcode, v);

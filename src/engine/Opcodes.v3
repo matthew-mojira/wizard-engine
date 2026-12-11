@@ -717,6 +717,7 @@ enum InternalOpcode(code: u8, mnemonic: string) {
 	//PROBE_LIMIT
 	CRASH_EXEC(0xF0, "<crash-execution>"), // Used to induce an execution crash
 	CRASH_COMPILER(0xF1, "<crash-compiler>"), // Used to induce a compiler crash
+	DEOPT_COMPILER(0xF2, "<deopt-compiler>"),
 
 	// Straightlining guards
 	GUARD_IF_TRUE				(0xC5, "guard_if_true"),

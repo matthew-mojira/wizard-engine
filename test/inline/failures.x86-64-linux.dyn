@@ -2,4 +2,10 @@ inline_test_arithmetic.wasm
 inline_test_locals_control.wasm
 inline_test_nesting.wasm
 inline_test_return.wasm
+deopt_basic.wasm
+deopt_loop.wasm
+deopt_block_end.wasm
+deopt_inlined.wasm
+deopt_inlined_depth2.wasm
+deopt_inlined_loop.wasm
 

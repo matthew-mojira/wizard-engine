@@ -155,6 +155,19 @@ type NativeFrameHandle #unboxed {
 		var ic = X86_64PreGenStubs.getInterpreterCode();
 		srp().store<Pointer>(ic.start + ic.header.deoptReentryOffset);
 	}
+	// Redirect return address to the interpreter's return point after a call.
+	def redirectToInterpreterCallReturn() {
+		var ic = X86_64PreGenStubs.getInterpreterCode();
+		srp().store<Pointer>(ic.start + ic.header.callReturnOffset);
+	}
+	// Rewrite this frame as an interpreter frame that resumes at {pc}.
+	def deoptTo(func: FuncDecl, pc: int) {
+		def map = SidetableMap.new(func);
+		def stp = map[pc];
+		writeInterpreterState(func, pc, stp);
+		def accessor = accessor();
+		if (accessor != null) accessor.handle = NativeFrameHandle.Interpreter(sfp());
+	}
 }
 
 // Factory for constructing {NativeFrameHandle} from a stack frame pointer.

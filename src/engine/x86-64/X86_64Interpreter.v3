@@ -1329,6 +1329,8 @@ class X86_64InterpreterGen(ic: X86_64InterpreterCode, w: DataWriter) {
 			} else {
 				asm.call_rel_far(callReentryLabel);
 			}
+			// Bind an entrypoint for returning into a deoptimized frame.
+			ic.header.callReturnOffset = w.atEnd().pos;
 			restoreCallerIVars();
 			if (!FeatureDisable.multiTier && !SpcTuning.disable) restoreDispatchTableReg();
 			genDispatchOrJumpToDispatch();

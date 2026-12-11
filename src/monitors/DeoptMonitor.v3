@@ -1,0 +1,24 @@
+// Copyright 2026 Wizard Authors. All rights reserved.
+// See LICENSE for details of Apache 2.0 license.
+
+def monitor_ = MonitorRegistry.add(
+	"deopt", "Marks a point at which compiled code deoptimizes to the interpreter.",
+	DeoptMonitor.new());
+def func_ = monitor_.options.newIntOption("func", -1, "index of the function in which to deoptimize");
+def pc_ = monitor_.options.newIntOption("pc", -1, "pc in the function at which to deoptimize");
+
+// Writes the {DEOPT_COMPILER} internal opcode at the requested point, before any compilation.
+class DeoptMonitor extends Monitor {
+	def onParse(module: Module, err: ErrorGen) {
+		def fid = func_.val;
+		def pc = pc_.val;
+		if (fid < 0) System.error("DeoptMonitor", "fid < 0");
+		if (pc < 0) System.error("DeoptMonitor", "pc < 0");
+		if (fid >= module.functions.length) System.error("DeoptMonitor", "fid too big");
+
+		def func = module.functions[fid];
+		if (func.imp != null) System.error("DeoptMonitor", "deopt on imported function");
+
+		func.activateProbingAt(pc, InternalOpcode.DEOPT_COMPILER.code);
+	}
+}

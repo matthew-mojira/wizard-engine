@@ -45,6 +45,7 @@ class BytecodeVisitor {
 	// Called on the {crash} internal instruction.
 	def visit_CRASH_EXEC()				{ }
 	def visit_CRASH_COMPILER()			{ }
+	def visit_DEOPT_COMPILER(orig_op: Opcode)	{ }
 
 	// If probes exist in the code, this method will be called before the visit method for the instruction.
 	// Override this method to handle a probe inserted before an instruction.
