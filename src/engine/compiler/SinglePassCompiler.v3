@@ -129,6 +129,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	// Emits inline code for GC object accesses, if the object model supports it.
 	def omc = ObjectModelCompilers.instance;
 
+	var guard_labels = Vector<(MasmLabel, Array<SpcFrame>, Array<SpcVal>)>.new();
+
 	new() {
 		masm.unimplemented = unsupported;
 		masm.newTrapLabel = newTrapLabel; // trap labels are per-pc
@@ -153,6 +155,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Reset internal state.
 		regAlloc.clear();
 		trap_labels.resize(0);
+		guard_labels.resize(0); // XXX review this
 		success = true;
 		osr_offset = -1;
 		osr_state = null;
@@ -242,6 +245,13 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 				masm.emit_mov_m_i(xenv.pc_slot, label.create_pos);
 			}
 			masm.emit_jump_to_trap_at(reason);
+		}
+
+		// Emit guard labels. XXX review this
+		for (i < guard_labels.length) {
+			var e = guard_labels[i];
+			masm.bindLabel(e.0);
+			masm.emit_intentional_crash();
 		}
 
 		// Emit handler stubs.
@@ -416,6 +426,74 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def visitProbe(orig_op: Opcode) {
 		last_probe = it.pc;
 		if (orig_op != Opcode.LOOP && orig_op != Opcode.END) emitProbe();
+	}
+	def visit_GUARD_IF(btc: BlockTypeCode, expected: bool) {
+		def breakout = newGuardLabel();
+		def sv = pop();
+		// skip the true case if expected value is false
+		if (!expected) {  
+			it.next(); // skip if instruction
+			doSkipToEndOfBlock(); // XXX probes on else or end are not emitted
+		}
+		if (it.current() != Opcode.END) {
+			// treat taken case as an ordinary block
+			def pr = btc.toAbstractBlockType(module);
+			def ctl = state.pushBlock(pr.0, pr.1, masm.newLabel(it.pc));
+			ctl.skip_else = expected;
+		}
+		def fail = if(expected, MasmBrCond.I32_ZERO, MasmBrCond.I32_NONZERO);
+		emitBrIf(sv, fail, breakout, null, true, BrRepush.NONE);
+	}
+	def visit_GUARD_BR_IF(depth: u31, taken: bool) {
+		def fail = if(taken, MasmBrCond.I32_ZERO, MasmBrCond.I32_NONZERO);
+		emitGuardBrIf(depth, taken, fail, BrRepush.NONE);
+	}
+	def visit_GUARD_BR_ON_NULL(label: u31, taken: bool) {
+		// the reference is dropped if null and kept if non-null
+		def fail = if(taken, MasmBrCond.REF_NONNULL, MasmBrCond.REF_NULL);
+		def repush = if(taken, BrRepush.NONE, BrRepush.NOT_TAKEN);
+		emitGuardBrIf(label, taken, fail, repush);
+	}
+	def visit_GUARD_BR_ON_NON_NULL(label: u31, taken: bool) {
+		// the reference is kept if non-null and dropped if null
+		def fail = if(taken, MasmBrCond.REF_NULL, MasmBrCond.REF_NONNULL);
+		def repush = if(taken, BrRepush.NOT_TAKEN, BrRepush.NONE);
+		emitGuardBrIf(label, taken, fail, repush);
+	}
+	def visit_GUARD_BR_TABLE(labels: Range<u31>, depth: u31) {
+		def breakout = newGuardLabel();
+		def sv = pop();
+		if (sv.isConst()) {
+			var key = sv.const;
+			if (u32.view(key) >= labels.length) key = labels.length - 1; // default
+			if (labels[key] != depth) {
+				masm.emit_br(breakout);
+				setUnreachable();
+				return;
+			}
+		} else {
+			def pass = masm.newLabel(it.pc);
+			def targets = Array<MasmLabel>.new(labels.length);
+			// cases go to target (pass guard) or breakout
+			for (i < targets.length) 
+				targets[i] = if(labels[i] == depth, pass, breakout);
+			def reg = ensureReg(sv, state.sp);
+			masm.emit_br_table_r(reg, targets);
+			masm.bindLabel(pass);
+		}
+		def target = state.getControl(depth);
+		state.emitTransfer(target, resolver);
+		setUnreachable(); // off path
+	}
+	// Jumps to a new guard label if {fail} holds, and transfers to the branch target if the path takes the branch.
+	def emitGuardBrIf(depth: u31, taken: bool, fail: MasmBrCond, repush: BrRepush) {
+		def breakout = newGuardLabel();
+		emitBrIf(pop(), fail, breakout, null, true, repush);
+		if (taken) {
+			def target = state.getControl(depth);
+			state.emitTransfer(target, resolver);
+			setUnreachable(); // off path
+		}
 	}
 	def emitProbe() {
 		if (last_probe == 0) return;
@@ -759,6 +837,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def visit_ELSE() {
 		var ctl_top = state.ctl_stack.peek();
 		state.emitFallthru(resolver);
+		if (ctl_top.skip_else) { // for straightlined path on the true case of an if
+			setUnreachable(); // XXX a probe on else is not emitted
+			return;
+		}
 		masm.emit_br(ctl_top.label);
 		masm.bindLabel(ctl_top.else_label);
 		state.doElse();
@@ -811,6 +893,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			masm.bindLabel(ctl_top.label);
 			state.resetToMerge(ctl_top);
 			state.ctl_stack.pop();
+			if (ctl_top.merge_count == 0) setUnreachable();
 		} else if (ctl_top.opcode == Opcode.RETURN.code) {
 			state.emitFallthru(resolver);
 			masm.bindLabel(ctl_top.label);
@@ -2495,6 +2578,14 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		trap_labels.put((reason, label, frames));
 		return label;
 	}
+	def newGuardLabel() -> MasmLabel {
+		var label = masm.newLabel(it.pc);
+		var frames = snapshotFrames();
+		var sp = int.view(state.sp);
+		var vals = Arrays.range(state.state, 0, sp);
+		guard_labels.put((label, frames, vals));
+		return label;
+	}
 	def getSpcInlinedFrameIp() -> long;
 	// Operations for tracking interpreter registers for fast handlers.
 	def allocIVars();
@@ -3284,6 +3375,8 @@ class SpcControl {
 	var catch_reset_state: Array<SpcVal>;
 	// true if a SPC handler stub has already been recorded for this block
 	var recorded_as_handler = false;
+	// for straightlining an `if`, if the path is on the true case, then skip emitting the else case
+	var skip_else = false;
 
 	def clearMerge() {
 		merge_count = 0;
