@@ -108,8 +108,10 @@ component X86_64Runtime {
 			sfp += NativeInterpreterFrame.size + Pointer.SIZE; // ret addr
 			handle = NativeFrameHandles.from(sfp);
 			def decl = handle.wasm_func().decl;
-			bi.reset(decl).at(handle.curpc(), -1).current();
+			def call_pc = handle.curpc();
+			bi.reset(decl).at(call_pc, -1).current();
 			handle.deoptTo(decl, bi.nextPc());
+			handle.set_curpc(call_pc);
 			handle.redirectToInterpreterCallReturn();
 		}
 	}
