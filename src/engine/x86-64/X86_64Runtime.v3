@@ -98,6 +98,7 @@ component X86_64Runtime {
 		}
 	}
 	def runtime_DEOPT(stack: NativeStack, func: WasmFunction, pc: int, inlined: int) {
+		// XXX: preserve a probe inserted at {pc}
 		func.decl.cur_bytecode[pc] = func.decl.orig_bytecode[pc]; // remove DEOPT_COMPILER instruction
 		var sfp = stack.rsp + Pointer.SIZE;
 		var handle = NativeFrameHandles.from(sfp);

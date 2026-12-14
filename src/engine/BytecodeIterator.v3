@@ -126,6 +126,7 @@ class BytecodeIterator {
 			guard = true;
 			b = func.orig_bytecode[pc];
 		} else if (b == InternalOpcode.DEOPT_COMPILER.code) {
+			// XXX: handle probe and deopt at same pc
 			deopt = true;
 			b = func.orig_bytecode[pc];
 		}
