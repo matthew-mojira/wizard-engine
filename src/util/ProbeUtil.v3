@@ -103,6 +103,8 @@ class ExternalDebuggerBreakpointProbe extends Probe {
 		return ProbeAction.Continue; // TODO: currently only has effect in SPC code
 	}
 }
+// A probe that does nothing when fired. SPC compiles it into a deopt to the interpreter.
+class DeoptProbe extends Probe { }
 // A probe that instruments memory read, intrinsified by SPC. 
 class MemoryReadProbe extends Probe {
 	var imm: MemArg;
