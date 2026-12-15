@@ -21,15 +21,13 @@ class StraightlineMonitor extends Monitor {
 		if (func.imp != null) System.error("StraightlineMonitor", Strings.format1("function #%d is imported", index));
 
 		straightliner = Straightliner.new(func);
-		func.straightliner = straightliner;
 
 		def path = pathOpt.val;
-		def numPaths = straightliner.straightlined.length;
+		def numPaths = func.path_guards.length;
 		if (path >= numPaths) System.error("StraightlineMonitor", Strings.format2("path %d out of range, the function has %d paths", path, numPaths));
 
 		if (path >= 0) {
 			straightliner.run(path);
-			func.setStraightlined(path);
 		} else {
 			// straightline all paths
 			for (k < numPaths) straightliner.run(k);
@@ -37,22 +35,21 @@ class StraightlineMonitor extends Monitor {
 	}
 	def onFinish(i: Instance, r: Result) {
 		out.beginColor(Color.FUNC).put1("func %q:", func.render(module.names, _)).endColors().ln();
-		printListing();
-		for (j < straightliner.straightlined.length) {
-			if (straightliner.straightlined[j] == null) continue; // not straightlined
+		printListing(null);
+		for (j < func.path_guards.length) {
+			if (func.path_guards[j] == null) continue; // not straightlined
 			out.put1("  path %d:", j).ln();
-			func.setStraightlined(j);
-			printListing();
+			printListing(func.path_guards[j]);
 		}
-		func.reset();
 	}
-	private def printListing() {
+	// Prints the current code, marking the pcs of {guards}.
+	private def printListing(guards: Array<PathGuard>) {
 		def p = CfgPrinter.new();
 		def entries = p.compute(module, func);
 		def bi = BytecodeIterator.new().reset(func);
 		for (e in entries) {
 			def replaced = e.pc >= 0 && func.cur_bytecode[e.pc] != func.orig_bytecode[e.pc];
-			def guard = replaced && Opcodes.attributes[func.cur_bytecode[e.pc]].GUARD;
+			def guard = guards != null && e.pc >= 0 && !PathGuard.None.?(guards[e.pc]);
 			// control flow instructions, and unreachable and return, get their own colors
 			var control = false;
 			var leaves = false;
@@ -71,7 +68,7 @@ class StraightlineMonitor extends Monitor {
 			else if (leaves) out.beginColor(Color.HIGH);
 			out.puts("    ");
 			e.render(p.lmax, p.rmax, out);
-			if (replaced || control || leaves) out.endColors();
+			if (guard || replaced || control || leaves) out.endColors();
 			out.ln();
 		}
 	}

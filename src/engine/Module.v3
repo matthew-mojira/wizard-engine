@@ -183,7 +183,8 @@ class FuncDecl(sig_index: int) extends Decl {
 	var handlers = FuncHandlerInfo.new();
 
 	var path_profile: PathProfile;
-	var straightliner: Straightliner;
+	var path_guards: Array<Array<PathGuard>>;	// guards of each straightlined path, indexed by path number, then by pc
+	var path_target_code: Array<TargetCode>;	// compiled code of each straightlined path, indexed by path number
 
 	def render(names: NameSection, buf: StringBuilder) -> StringBuilder {
 		var name = if (names != null, names.getFuncName(func_index));
@@ -208,11 +209,6 @@ class FuncDecl(sig_index: int) extends Decl {
 		if (pc == 0) return void(entry_probed = false);
 		if (cur_bytecode == orig_bytecode) return;
 		cur_bytecode[pc] = orig_bytecode[pc];
-	}
-	// Sets the current bytecode to a copy of the code that {straightliner} straightlined along path {path}.
-	def setStraightlined(path: int) {
-		// FIXME check if this exists and is valid
-		cur_bytecode = Arrays.dup(straightliner.straightlined[path]);
 	}
 	def reset() -> this {
 		if (cur_bytecode == orig_bytecode) return;

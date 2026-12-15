@@ -2,12 +2,9 @@
 def PRESERVE_PC = true;
 
 class Straightliner(func: FuncDecl) {
-	def var straightlined: Array<Array<byte>>; // versions of straightlined bytecode, indexed by path number
-
 	// constructor stuff
-	private def open = ArrayStack<bool>.new(); // control stack: whether or not this control flow was on-path or not
 	private def bi = BytecodeIterator.new();
-	private var code: Array<byte>;
+	private var guards: Array<PathGuard>;
 
 	new() {
 		if (!PRESERVE_PC) System.error("straightlining", "compact representation not implemented");
@@ -16,19 +13,20 @@ class Straightliner(func: FuncDecl) {
 			if (!profile.success) System.error("straightlining", "path profile initialization failed");
 			func.path_profile = profile;
 		}
-		straightlined = Array.new(func.path_profile.numPaths);
+		if (func.path_guards == null) {
+			func.path_guards = Array.new(func.path_profile.numPaths);
+			func.path_target_code = Array.new(func.path_profile.numPaths);
+		}
 	}
 
-	// adds to `straightlined` based off the Ball-Larus path number in `path`
-	def run(path: int) -> Array<byte> {
-		if (straightlined[path] != null) return straightlined[path];
+	// adds to `func.path_guards` the guards of the Ball-Larus path number in `path`
+	def run(path: int) -> Array<PathGuard> {
+		if (func.path_guards[path] != null) return func.path_guards[path];
 
 		// actually run the straightlining for this path
 		def edges = func.path_profile.getPathEdges(path);
-		code = Arrays.dup(func.orig_bytecode);
-
-		open.clear();
-		open.push(true); // block closed by function end
+		guards = Array.new(func.orig_bytecode.length);
+		for (i < guards.length) guards[i] = PathGuard.None;
 
 		bi.reset(func);
 		bi.current(); // skip the local declarations
@@ -38,37 +36,18 @@ class Straightliner(func: FuncDecl) {
 			def block = e.source;
 
 			// off-path instructions between end of last kept block and start of this block
-			while (bi.pc < block.bind_pos) {
-				rewriteOffPath();
-				bi.next();
-			}
+			while (bi.pc < block.bind_pos) bi.next();
 			// all instructions in the block (on the path)
 			while (bi.pc < block.end) {
-				keepOnPath();
 				if (bi.pc == block.last_instr_pc) writeGuard(e); // guard branch instructions
 				bi.next();
 			}
 		}
-		while (bi.more()) { // all remaining code in the function
-			rewriteOffPath();
-			bi.next();
-		}
 
-		// TODO re-validate this code? We don't have to because the original code is assumed to be valid
-		// and our program transformation should always be valid, but it could be a useful sanity check.
-
-		straightlined[path] = code;
-		return code;
+		func.path_guards[path] = guards;
+		return guards;
 	}
-	private def keepOnPath() {
-		match (bi.current()) {
-			// only preserve blocks that are on the path
-			BLOCK, LOOP, IF => open.push(true);
-			END => open.pop();
-			_ => ;
-		}
-	}
-	// Overwrites the first byte of a conditional branch with the guard whose condition sends the branch along {e}.
+	// Records the guard for a conditional branch, whose condition sends the branch along {e}.
 	private def writeGuard(e: PathProfilingEdge) {
 		def outgoing = e.source.outgoing;
 		// inhibit guard if all edges go to the same block
@@ -81,52 +60,32 @@ class Straightliner(func: FuncDecl) {
 		}
 		if (shared) return;
 
-		var guard: InternalOpcode;
+		var guard: PathGuard;
 		match (bi.current()) {
-			IF		=> guard = if(e == outgoing[1], InternalOpcode.GUARD_IF_TRUE, InternalOpcode.GUARD_IF_FALSE);
-			BR_IF		=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_IF_TAKEN, InternalOpcode.GUARD_BR_IF_FALLTHROUGH);
-			BR_ON_NULL	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_NULL_TAKEN, InternalOpcode.GUARD_BR_ON_NULL_FALLTHROUGH);
-			BR_ON_NON_NULL	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_NON_NULL_TAKEN, InternalOpcode.GUARD_BR_ON_NON_NULL_FALLTHROUGH);
-			BR_ON_CAST	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_CAST_TAKEN, InternalOpcode.GUARD_BR_ON_CAST_FALLTHROUGH);
-			BR_ON_CAST_FAIL	=> guard = if(e == outgoing[1], InternalOpcode.GUARD_BR_ON_CAST_FAIL_TAKEN, InternalOpcode.GUARD_BR_ON_CAST_FAIL_FALLTHROUGH);
-			BR_TABLE	=> {
-				guard = InternalOpcode.GUARD_BR_TABLE;
+			IF, BR_IF, BR_ON_NULL, BR_ON_NON_NULL, BR_ON_CAST, BR_ON_CAST_FAIL
+				=> guard = PathGuard.Branch(e == outgoing[1]);
+			BR_TABLE => {
 				def ip = bi.immptr();
 				def count: int = ip.read_uleb31();
-				def pos = ip.pos; // start of labels area
 				for (i < count + 1) {
-					def label_pos = ip.pos;
-					ip.read_uleb31(); // skip depth
+					def depth = ip.read_uleb31();
 					if (outgoing[count - i].target == e.target) {
-						// copy the bytes of this label over the first label
-						ArrayUtil.copyInto(code, pos, func.cur_bytecode, label_pos, ip.pos);
+						guard = PathGuard.Table(depth);
 						break;
 					}
 				}
 			}
 			_ => return; // fallthrough
 		}
-		code[bi.pc] = guard.code;
+		guards[bi.pc] = guard;
 	}
-	private def rewriteOffPath() {
-		def op = bi.current();
-		def pc = bi.pc;
-		def end = bi.nextPc();
-		match (op) {
-			BLOCK, LOOP, IF => {
-				open.push(false);
-				nops(pc, end);
-			}
-			ELSE => if (!open.peek()) nops(pc, end);
-			END => if (!open.pop()) nops(pc, end);
-			_ => {
-				code[pc] = byte.!(Opcode.UNREACHABLE.code);
-				nops(pc + 1, end);
-			}
-		}
-	}
-	// Fills [pc, end) with `nop`.
-	private def nops(pc: int, end: int) {
-		for (i = pc; i < end; i++) code[i] = byte.!(Opcode.NOP.code);
-	}
+}
+
+// The guard on a control flow instruction that keeps execution on a particular path.
+type PathGuard #unboxed {
+	case None;
+	// for boolean ops (e.g. br_if): `taken` determines if branch should be taken
+	case Branch(taken: bool);
+	// for br_table: `depth` indicates the expected branch target of the guard
+	case Table(depth: u31);
 }
