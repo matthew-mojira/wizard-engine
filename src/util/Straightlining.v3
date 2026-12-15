@@ -62,8 +62,10 @@ class Straightliner(func: FuncDecl) {
 
 		var guard: PathGuard;
 		match (bi.current()) {
-			IF, BR_IF, BR_ON_NULL, BR_ON_NON_NULL, BR_ON_CAST, BR_ON_CAST_FAIL
+			IF, BR_IF, BR_ON_NULL, BR_ON_NON_NULL
 				=> guard = PathGuard.Branch(e == outgoing[1]);
+			BR_ON_CAST, BR_ON_CAST_FAIL
+				=> System.error("straightlining", "br_on_cast and br_on_cast_fail are not supported");
 			BR_TABLE => {
 				def ip = bi.immptr();
 				def count: int = ip.read_uleb31();
