@@ -441,6 +441,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	}
 
 	def visitProbe(orig_op: Opcode) {
+		// inhibit probe on ELSE if true branch is guarded but ELSE is off path
+		if (orig_op == Opcode.ELSE && !state.ctl_stack.peek().reachable) return;
 		last_probe = it.pc;
 		if (orig_op != Opcode.LOOP && orig_op != Opcode.END) emitProbe();
 	}
@@ -451,7 +453,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// skip the true case if expected value is false
 		if (!expected) {  
 			it.next(); // skip if instruction
-			doSkipToEndOfBlock(); // XXX probes on else or end are not emitted
+			doSkipToEndOfBlock();
 		}
 		if (it.current() != Opcode.END) {
 			// treat taken case as an ordinary block
@@ -461,6 +463,12 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		}
 		def fail = if(expected, MasmBrCond.I32_ZERO, MasmBrCond.I32_NONZERO);
 		emitBrIf(sv, fail, breakout, null, true, BrRepush.NONE);
+		// manually insert probe on if END
+		if (it.current() == Opcode.END && Instrumentation.getLocalProbe(module, func.func_index, it.pc) != null) {
+			last_probe = it.pc;
+			masm.source_loc = it.pc;
+			emitProbe();
+		}
 	}
 	// Compiles a br_table with a guard, whose path takes the entries that branch to {depth}.
 	def emitGuardBrTable(labels: Range<u31>, depth: u31) {
@@ -843,7 +851,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		var ctl_top = state.ctl_stack.peek();
 		state.emitFallthru(resolver);
 		if (ctl_top.skip_else) { // for straightlined path on the true case of an if
-			setUnreachable(); // XXX a probe on else is not emitted
+			setUnreachable(); // the false case is off path
 			return;
 		}
 		masm.emit_br(ctl_top.label);
