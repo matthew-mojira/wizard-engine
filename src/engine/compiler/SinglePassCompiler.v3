@@ -749,7 +749,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		if (inline_decision) {
 			whamm_config = WhammInlineConfig(swap_membase, swap_instance, true);
 			masm.emit_mov_m_r(ValueKind.REF, frame.vfp_slot, regs.vfp);
-			emitInlinedCall(whamm_func_decl, probe);
+			emitInlinedCall(whamm_func_decl, -1, probe);
 			whamm_config = WhammInlineConfig(false, false, false);
 			// Restore mem0_base after probe
 			if (module.memories.length > 0) {
@@ -977,7 +977,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 				Metrics.spc_static_inlined_calls.val++;
 				masm.emit_inc_metric(Metrics.spc_dynamic_inlined_calls);
 			}
-			emitInlinedCall(func, null);
+			emitInlinedCall(func, -1, null);
 			return;
 		}
 
@@ -996,7 +996,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			emitCallToReg(func.sig, func_reg, vsp_reg, tmp, func.imp != null, tailCall);
 		});
 	}
-	def emitInlinedCall(callee_func: FuncDecl, whamm: WhammProbe) {
+	// Compiles {callee_func} inline, straightlined along path {path} (or not if -1).
+	def emitInlinedCall(callee_func: FuncDecl, path: int, whamm: WhammProbe) {
 		var sig = callee_func.sig;
 		var params_count = u32.view(sig.params.length);
 		var results_count = u32.view(sig.results.length);
@@ -1023,6 +1024,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Create and push frame for inlined function
 		var callee_frame = SpcFrame.new(callee_func,
 			m, new_local_base_sp, new_ctl_base_sp, num_locals, 0, masm.newLabel(callee_func.cur_bytecode.length));
+		if (path >= 0) callee_frame.guards = callee_func.path_guards[path];
 
 		pushSpcFrame(callee_frame);
 
