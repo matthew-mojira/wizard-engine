@@ -105,10 +105,11 @@ component X86_64Runtime {
 			bi.reset(func.decl).current();
 			handle.deoptTo(func.decl, bi.pc);
 			handle.set_curpc(0);
+			handle.redirectToInterpreter();
 		} else {
 			handle.deoptTo(func.decl, pc);
+			handle.redirectToInterpreterAfterProbe();
 		}
-		handle.redirectToInterpreter();
 		for (i < inlined) {
 			sfp += NativeInterpreterFrame.size + Pointer.SIZE; // ret addr
 			handle = NativeFrameHandles.from(sfp);
