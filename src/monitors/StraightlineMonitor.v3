@@ -11,7 +11,6 @@ def pathOpt = monitor_.options.newIntOption("path", -1, "number of the path to s
 class StraightlineMonitor extends Monitor {
 	def var module: Module;
 	def var func: FuncDecl;
-	def var straightliner: Straightliner;
 
 	def onParse(m: Module, err: ErrorGen) {
 		module = m;
@@ -20,17 +19,19 @@ class StraightlineMonitor extends Monitor {
 		func = m.functions[index];
 		if (func.imp != null) System.error("StraightlineMonitor", Strings.format1("function #%d is imported", index));
 
-		straightliner = Straightliner.new(func);
+		def profile = PathProfile.new(func);
+		if (!profile.success) System.error("StraightlineMonitor", "path profile initialization failed");
+		func.path_profile = profile;
 
 		def path = pathOpt.val;
-		def numPaths = func.path_guards.length;
+		def numPaths = profile.numPaths;
 		if (path >= numPaths) System.error("StraightlineMonitor", Strings.format2("path %d out of range, the function has %d paths", path, numPaths));
 
 		if (path >= 0) {
-			straightliner.run(path);
+			Straightlining.run(func, path);
 		} else {
 			// straightline all paths
-			for (k < numPaths) straightliner.run(k);
+			for (k < numPaths) Straightlining.run(func, k);
 		}
 	}
 	def onFinish(i: Instance, r: Result) {

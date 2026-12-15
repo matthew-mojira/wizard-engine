@@ -142,7 +142,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		this.err = err;
 		return Metrics.spc_time_us.run(gen0, (module, func));
 	}
-	// Compiles {func} straightlined along path {path}, whose guards are in {func.path_guards}.
+	// Compiles {func} straightlined along path number {path}.
 	def genPath(module: Module, func: FuncDecl, path: int, err: ErrorGen) -> bool {
 		this.osr_pc = -1;
 		this.path = path;
@@ -185,7 +185,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Push initial frame for top-level function
 		state.frame_stack.clear();
 		var initial_frame = SpcFrame.new(func, module, 0, 0, func.num_slots(), 0, masm.newLabel(func.cur_bytecode.length));
-		if (path >= 0) initial_frame.guards = func.path_guards[path];
+		if (path >= 0) initial_frame.guards = Straightlining.run(func, path);
 		pushSpcFrame(initial_frame);
 
 		// Emit prologue, which allocates the frame and initializes various registers.
@@ -1036,7 +1036,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Create and push frame for inlined function
 		var callee_frame = SpcFrame.new(callee_func,
 			m, new_local_base_sp, new_ctl_base_sp, num_locals, 0, masm.newLabel(callee_func.cur_bytecode.length));
-		if (path >= 0) callee_frame.guards = callee_func.path_guards[path];
+		if (path >= 0) callee_frame.guards = Straightlining.run(callee_func, path);
 
 		pushSpcFrame(callee_frame);
 
