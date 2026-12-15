@@ -4,8 +4,8 @@
 // A wasm array instance whose elements are stored in a Virgil array specialized to the element
 // representation.
 class V3SpecializedWasmArrayOf<T> extends WasmArray {
-	private def info: V3SpecializedArrayDeclInfoOf<T>;
-	private def vals: Array<T>;
+	def info: V3SpecializedArrayDeclInfoOf<T>; // accessed directly by JIT-compiled code
+	def vals: Array<T>; // accessed directly by JIT-compiled code
 
 	private new(info, vals) {}
 
@@ -76,6 +76,17 @@ component V3SpecializedWasmArrays {
 	def newArrayFromValues(decl: ArrayDecl, vals: Range<Value>) -> WasmArray {
 		return getArrayInfo(decl).allocFromValues(vals);
 	}
+	// Gets the representation of the elements of arrays of {decl}.
+	def getStorageKind(decl: ArrayDecl) -> FieldStorageKind {
+		return elemStorageKind(decl);
+	}
+	// For compiled code: the info for allocating arrays of {decl}, and allocation from that info.
+	def getAllocInfo(decl: ArrayDecl) -> ArrayDeclInfo {
+		return getArrayInfo(decl);
+	}
+	def allocArray(info: ArrayDeclInfo, length: u32) -> WasmArray {
+		return V3SpecializedArrayDeclInfo.!(info).alloc(length);
+	}
 }
 
 def getArrayInfo(decl: ArrayDecl) -> V3SpecializedArrayDeclInfo {
@@ -131,7 +142,8 @@ def computeArrayInfo(decl: ArrayDecl) -> V3SpecializedArrayDeclInfo {
 			}
 		}
 		Ref => info = V3SpecializedArrayDeclInfoOf<Object>.new(decl, Value.Ref, FieldStorage.unbox_ref);
-		RefI31 => info = V3SpecializedArrayDeclInfoOf<(u32, Object)>.new(decl, FieldStorage.box_i31ref, FieldStorage.unbox_i31ref);
+		// i31-or-reference elements use the same (Object, u64) pairs as reference + u64 elements.
+		RefI31 => info = V3SpecializedArrayDeclInfoOf<(Object, u64)>.new(decl, FieldStorage.box_ref_i31, FieldStorage.unbox_ref_i31);
 		RefU64 => info = V3SpecializedArrayDeclInfoOf<(Object, u64)>.new(decl, FieldStorage.box_ref_u64, FieldStorage.unbox_ref_u64);
 	}
 	decl.addInfo(info);
