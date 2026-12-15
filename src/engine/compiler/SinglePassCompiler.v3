@@ -258,8 +258,17 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Emit guard labels. XXX review this
 		for (i < guard_labels.length) {
 			var e = guard_labels[i];
+			var frames = e.1;
+			var vals = e.2;
+
 			masm.bindLabel(e.0);
-			masm.emit_intentional_crash();
+			// the registers and slots hold the values from just before the guard
+			unrefRegs();
+			state.resetTo(u32.view(vals.length), vals);
+			state.frame_stack.clear();
+			for (f in frames) state.frame_stack.push(f);
+			if (frames.length > 1) emitReconstructStackFrames(frames);
+			emitDeopt(frames[frames.length - 1].pc);
 		}
 
 		// Emit handler stubs.
@@ -455,6 +464,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	}
 	// Compiles a br_table with a guard probe, whose path takes the entries that branch to {depth}.
 	def emitGuardBrTable(labels: Range<u31>, depth: u31) {
+		def key_sv = state.peek();
+		var reg: Reg;
+		// load the key before the snapshot for the guard, because loading it may spill
+		if (!key_sv.isConst()) reg = ensureReg(key_sv, state.sp - 1);
 		def breakout = newGuardLabel();
 		def sv = pop();
 		if (sv.isConst()) {
@@ -471,7 +484,6 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			// cases go to target (pass guard) or breakout
 			for (i < targets.length) 
 				targets[i] = if(labels[i] == depth, pass, breakout);
-			def reg = ensureReg(sv, state.sp);
 			masm.emit_br_table_r(reg, targets);
 			masm.bindLabel(pass);
 		}
