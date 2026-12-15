@@ -35,20 +35,31 @@ class StraightlineMonitor extends Monitor {
 	}
 	def onFinish(i: Instance, r: Result) {
 		out.beginColor(Color.FUNC).put1("func %q:", func.render(module.names, _)).endColors().ln();
-		printListing(null);
+		printListing(-1);
 		for (j < func.path_guards.length) {
 			if (func.path_guards[j] == null) continue; // not straightlined
 			out.put1("  path %d:", j).ln();
-			printListing(func.path_guards[j]);
+			printListing(j);
 		}
 	}
-	// Prints the current code, marking the pcs of {guards}.
-	private def printListing(guards: Array<PathGuard>) {
+	// Prints the code, marking the guards of {path} and graying out the code off it, or just the code if {path} is -1.
+	private def printListing(path: int) {
+		def guards = if(path >= 0, func.path_guards[path]);
+		def on_path = Array<bool>.new(func.orig_bytecode.length);
+		if (path >= 0) {
+			def edges = func.path_profile.getPathEdges(path);
+			for (e in edges[1 ...]) { // skips ENTRY -> first real block
+				def block = e.source;
+				for (pc = block.bind_pos; pc < block.end; pc++) on_path[pc] = true;
+			}
+		}
+		var off_path = false;
 		def p = CfgPrinter.new();
 		def entries = p.compute(module, func);
 		def bi = BytecodeIterator.new().reset(func);
 		for (e in entries) {
-			def replaced = e.pc >= 0 && func.cur_bytecode[e.pc] != func.orig_bytecode[e.pc];
+			// the extra lines of a br_table have no pc and are off the path if the br_table is
+			if (e.pc >= 0) off_path = path >= 0 && !on_path[e.pc];
 			def guard = guards != null && e.pc >= 0 && !PathGuard.None.?(guards[e.pc]);
 			// control flow instructions, and unreachable and return, get their own colors
 			var control = false;
@@ -63,12 +74,17 @@ class StraightlineMonitor extends Monitor {
 				}
 			}
 			if (guard) out.beginColor(Color.MEDIUM);
-			else if (replaced) out.beginColor(Color.INACTIVE);
+			else if (off_path) out.beginColor(Color.INACTIVE);
 			else if (control) out.beginColor(Color.SOURCE);
 			else if (leaves) out.beginColor(Color.HIGH);
 			out.puts("    ");
 			e.render(p.lmax, p.rmax, out);
-			if (guard || replaced || control || leaves) out.endColors();
+			if (guard) match (guards[e.pc]) {
+				Branch(taken) => out.puts(if(taken, "  taken", "  not taken"));
+				Table(depth) => out.put1("  depth=%d", depth);
+				None => ;
+			}
+			if (guard || off_path || control || leaves) out.endColors();
 			out.ln();
 		}
 	}
