@@ -787,7 +787,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			masm.bindLabel(ctl_top.label);
 			state.resetToMerge(ctl_top);
 			emitProbe();
-			if (ctl_top.merge_count > 1) emitReturn(ctl_top);
+			emitReturn(ctl_top);
 			state.ctl_stack.pop();
 			return;
 		}
