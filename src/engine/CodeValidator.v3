@@ -1418,6 +1418,7 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 						// this is a fast call instruction, which is allowed under revalidation
 
 						// validate it as a CALL
+						// FIXME probe already called on INVALID opcode rather than FAST_CALL
 						def func = parser.readFuncRef();
 						if (func == null) return;
 						if (!func.is_declared_fast || (idx >= 0 && idx != func.fast_call_idx)) {
