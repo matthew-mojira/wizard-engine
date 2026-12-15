@@ -449,7 +449,6 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 				return;
 			}
 			x: DeoptProbe => {
-				// FIXME at function entry, resume at the first instruction with curpc 0, not at pc 0
 				emitDeopt(pc);
 				return;
 			}

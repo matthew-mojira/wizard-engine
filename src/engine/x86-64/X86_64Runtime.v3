@@ -100,9 +100,15 @@ component X86_64Runtime {
 	def runtime_DEOPT(stack: NativeStack, func: WasmFunction, pc: int, inlined: int) {
 		var sfp = stack.rsp + Pointer.SIZE;
 		var handle = NativeFrameHandles.from(sfp);
-		handle.deoptTo(func.decl, pc);
-		handle.redirectToInterpreter();
 		def bi = BytecodeIterator.new();
+		if (pc == 0) { // entry probe case
+			bi.reset(func.decl).current();
+			handle.deoptTo(func.decl, bi.pc);
+			handle.set_curpc(0);
+		} else {
+			handle.deoptTo(func.decl, pc);
+		}
+		handle.redirectToInterpreter();
 		for (i < inlined) {
 			sfp += NativeInterpreterFrame.size + Pointer.SIZE; // ret addr
 			handle = NativeFrameHandles.from(sfp);
