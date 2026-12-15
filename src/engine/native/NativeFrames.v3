@@ -155,6 +155,13 @@ type NativeFrameHandle #unboxed {
 		var ic = X86_64PreGenStubs.getInterpreterCode();
 		srp().store<Pointer>(ic.start + ic.header.deoptReentryOffset);
 	}
+	// Redirect return address to the interpreter's return point after a probe.
+	def redirectToInterpreterAfterProbe() {
+		def ih = NativeFrameHandle.Interpreter(sfp());
+		ih.set_ip(ih.ip() + 1);
+		def ic = X86_64PreGenStubs.getInterpreterCode();
+		srp().store<Pointer>(ic.start + ic.header.probeReturnOffset);
+	}
 	// Redirect return address to the interpreter's return point after a call.
 	def redirectToInterpreterCallReturn() {
 		var ic = X86_64PreGenStubs.getInterpreterCode();
@@ -347,11 +354,7 @@ class NativeFrameAccessor(stack: NativeStack, var handle: NativeFrameHandle, dec
 		var map = SidetableMap.new(func); // TODO: cache in FuncDecl?
 		var stp = map[pc];
 		handle.writeInterpreterState(func, pc, stp);
-		// Return into the interpreter's probe handler after its runtime call, past the probe opcode.
-		def ih = NativeFrameHandle.Interpreter(sfp());
-		ih.set_ip(ih.ip() + 1);
-		def ic = X86_64PreGenStubs.getInterpreterCode();
-		handle.srp().store<Pointer>(ic.start + ic.header.probeReturnOffset);
+		handle.redirectToInterpreterAfterProbe();
 		handle = NativeFrameHandle.Interpreter(handle.sfp());
 	}
 }
