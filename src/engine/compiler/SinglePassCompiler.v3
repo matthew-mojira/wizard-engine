@@ -444,7 +444,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		last_probe = it.pc;
 		if (orig_op != Opcode.LOOP && orig_op != Opcode.END) emitProbe();
 	}
-	// Compiles an if with a guard probe, whose path takes the true case if {expected}.
+	// Compiles an if with a guard, whose path takes the true case if {expected}.
 	def emitGuardIf(btc: BlockTypeCode, expected: bool) {
 		def breakout = newGuardLabel();
 		def sv = pop();
@@ -462,7 +462,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		def fail = if(expected, MasmBrCond.I32_ZERO, MasmBrCond.I32_NONZERO);
 		emitBrIf(sv, fail, breakout, null, true, BrRepush.NONE);
 	}
-	// Compiles a br_table with a guard probe, whose path takes the entries that branch to {depth}.
+	// Compiles a br_table with a guard, whose path takes the entries that branch to {depth}.
 	def emitGuardBrTable(labels: Range<u31>, depth: u31) {
 		def key_sv = state.peek();
 		var reg: Reg;
