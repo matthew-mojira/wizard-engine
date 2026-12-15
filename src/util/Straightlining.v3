@@ -1,13 +1,10 @@
 // TODO cannot straightline path profiles gathered that include backedges
-def PRESERVE_PC = true;
-
 class Straightliner(func: FuncDecl) {
 	// constructor stuff
 	private def bi = BytecodeIterator.new();
 	private var guards: Array<PathGuard>;
 
 	new() {
-		if (!PRESERVE_PC) System.error("straightlining", "compact representation not implemented");
 		if (func.path_profile == null) {
 			def profile = PathProfile.new(func);
 			if (!profile.success) System.error("straightlining", "path profile initialization failed");
