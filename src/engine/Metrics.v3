@@ -63,6 +63,11 @@ component Metrics {
 	def spc_dynamic_guards      = m("spc:dynamic_guards", "guards", "Number of guards executed at runtime");
 	def spc_dynamic_guard_fails = m("spc:dynamic_guard_fails", "guards", "Number of guards that failed at runtime");
 
+	// Metrics from path profiling.
+	def path_profile_time_us	= t("path_profile:time_us", "Time taken to create path profiles of functions");
+	def path_profile_funcs		= m("path_profile:functions", "functions", "Number of functions sent through the path profiler");
+	def path_profile_time_per_func	= r("path_profile:time_per_function", path_profile_time_us, path_profile_funcs, "Ratio of path profiling time per function");
+
 	// Metrics from executing wasm code.
 	def start_time_us	= t("start:time_us", "Time taken to execute wasm module start function(s).");
 	def main_time_us	= t("main:time_us", "Time taken to execute wasm module main function(s).");
