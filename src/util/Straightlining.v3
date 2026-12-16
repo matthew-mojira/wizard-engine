@@ -1,0 +1,79 @@
+// TODO cannot straightline path profiles gathered that include backedges
+component Straightlining {
+	// adds to `func.path_guards` the guards of the Ball-Larus path number in `path`, given a valid `func.path_profile`
+	def run(func: FuncDecl, path: int) -> Array<PathGuard> {
+		if (func.path_guards == null) {
+			func.path_guards = Array.new(func.path_profile.numPaths);
+			func.path_target_code = Array.new(func.path_profile.numPaths);
+		}
+		if (func.path_guards[path] != null) return func.path_guards[path];
+
+		// actually run the straightlining for this path
+		def edges = func.path_profile.getPathEdges(path);
+		def guards = Array<PathGuard>.new(func.orig_bytecode.length);
+		for (i < guards.length) guards[i] = PathGuard.None;
+
+		def bi = BytecodeIterator.new().reset(func);
+		bi.current(); // skip the local declarations
+
+		for (e in edges[1 ...]) { // skips ENTRY -> first real block
+			// because there are no backedges (yet) supported, `pc` of each block is strictly increasing
+			def block = e.source;
+
+			// off-path instructions between end of last kept block and start of this block
+			while (bi.pc < block.bind_pos) bi.next();
+			// all instructions in the block (on the path)
+			while (bi.pc < block.end) {
+				if (bi.pc == block.last_instr_pc) writeGuard(bi, guards, e); // guard branch instructions
+				bi.next();
+			}
+		}
+
+		func.path_guards[path] = guards;
+		return guards;
+	}
+}
+
+// Records the guard for a conditional branch, whose condition sends the branch along {e}.
+def writeGuard(bi: BytecodeIterator, guards: Array<PathGuard>, e: PathProfilingEdge) {
+	def outgoing = e.source.outgoing;
+	// inhibit guard if all edges go to the same block
+	var shared = true;
+	for (i < outgoing.length) {
+		if (outgoing[i].target != e.target) {
+			shared = false;
+			break;
+		}
+	}
+	if (shared) return;
+
+	var guard: PathGuard;
+	match (bi.current()) {
+		IF, BR_IF, BR_ON_NULL, BR_ON_NON_NULL
+			=> guard = PathGuard.Branch(e == outgoing[1]);
+		BR_ON_CAST, BR_ON_CAST_FAIL
+			=> System.error("straightlining", "br_on_cast and br_on_cast_fail are not supported");
+		BR_TABLE => {
+			def ip = bi.immptr();
+			def count: int = ip.read_uleb31();
+			for (i < count + 1) {
+				def depth = ip.read_uleb31();
+				if (outgoing[count - i].target == e.target) {
+					guard = PathGuard.Table(depth);
+					break;
+				}
+			}
+		}
+		_ => return; // fallthrough
+	}
+	guards[bi.pc] = guard;
+}
+
+// The guard on a control flow instruction that keeps execution on a particular path.
+type PathGuard #unboxed {
+	case None;
+	// for boolean ops (e.g. br_if): `taken` determines if branch should be taken
+	case Branch(taken: bool);
+	// for br_table: `depth` indicates the expected branch target of the guard
+	case Table(depth: u31);
+}

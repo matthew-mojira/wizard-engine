@@ -132,6 +132,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	var profiling_blocks: Array<PathProfilingBlock>;  // last_instr_pc -> PROFILED blocks
 	var path_reg_slot: u32; // index in the abstract state of the path register frame variable
 
+	// straightlining
+	var path = -1;
+	var guard_labels = Vector<(MasmLabel, Array<SpcFrame>, Array<SpcVal>)>.new();
+
 	new() {
 		masm.unimplemented = unsupported;
 		masm.newTrapLabel = newTrapLabel; // trap labels are per-pc
@@ -139,14 +143,23 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 
 	def gen(module: Module, func: FuncDecl, err: ErrorGen) -> bool {
 		this.osr_pc = -1;
+		this.path = -1;
 		this.err = err;
 		def before_us = Metrics.spc_time_us.val;
 		def ok = Metrics.spc_time_us.run(gen0, (module, func));
 		if (fast) Metrics.fast_time_us.val += Metrics.spc_time_us.val - before_us;
 		return ok;
 	}
+	// Compiles {func} straightlined along path number {path}.
+	def genPath(module: Module, func: FuncDecl, path: int, err: ErrorGen) -> bool {
+		this.osr_pc = -1;
+		this.path = path;
+		this.err = err;
+		return Metrics.spc_time_us.run(gen0, (module, func));
+	}
 	def genOsr(module: Module, func: FuncDecl, pc: int, err: ErrorGen) -> MasmLabel {
 		this.osr_pc = pc;
+		this.path = -1;
 		this.err = err;
 		var ok = Metrics.spc_time_us.run(gen0, (module, func));
 		return if(ok, osr_entry_label);
@@ -159,6 +172,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Reset internal state.
 		regAlloc.clear();
 		trap_labels.resize(0);
+		guard_labels.resize(0); // XXX review this
 		success = true;
 		osr_offset = -1;
 		osr_state = null;
@@ -193,6 +207,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			pushSpcFrame(interp_frame);
 		}
 		var initial_frame = SpcFrame.new(func, module, 0, 0, func.num_slots(), 0, masm.newLabel(func.cur_bytecode.length));
+		if (path >= 0) initial_frame.guards = Straightlining.run(func, path);
 		pushSpcFrame(initial_frame);
 
 		// Emit prologue, which allocates the frame and initializes various registers.
@@ -268,6 +283,22 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 				masm.emit_mov_m_i(xenv.pc_slot, label.create_pos);
 			}
 			masm.emit_jump_to_trap_at(reason);
+		}
+
+		// Emit guard labels. XXX review this
+		for (i < guard_labels.length) {
+			var e = guard_labels[i];
+			var frames = e.1;
+			var vals = e.2;
+
+			masm.bindLabel(e.0);
+			// the registers and slots hold the values from just before the guard
+			unrefRegs();
+			state.resetTo(u32.view(vals.length), vals);
+			state.frame_stack.clear();
+			for (f in frames) state.frame_stack.push(f);
+			if (frames.length > 1) emitReconstructStackFrames(frames);
+			emitDeopt(frames[frames.length - 1].pc);
 		}
 
 		// Emit handler stubs.
@@ -452,8 +483,79 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	}
 
 	def visitProbe(orig_op: Opcode) {
+		// inhibit probe on ELSE if true branch is guarded but ELSE is off path
+		if (orig_op == Opcode.ELSE && !state.ctl_stack.peek().reachable) return;
 		last_probe = it.pc;
 		if (orig_op != Opcode.LOOP && orig_op != Opcode.END) emitProbe();
+	}
+	// Compiles an if with a guard, whose path takes the true case if {expected}.
+	def emitGuardIf(btc: BlockTypeCode, expected: bool) {
+		def breakout = newGuardLabel();
+		def sv = pop();
+		// skip the true case if expected value is false
+		if (!expected) {  
+			it.next(); // skip if instruction
+			doSkipToEndOfBlock();
+		}
+		if (it.current() != Opcode.END) {
+			// treat taken case as an ordinary block
+			def pr = btc.toAbstractBlockType(module);
+			def ctl = state.pushBlock(pr.0, pr.1, masm.newLabel(it.pc));
+			ctl.skip_else = expected;
+		}
+		def fail = if(expected, MasmBrCond.I32_ZERO, MasmBrCond.I32_NONZERO);
+		emitBrIf(sv, fail, breakout, null, true, BrRepush.NONE);
+		// manually insert probe on if END
+		if (it.current() == Opcode.END && Instrumentation.getLocalProbe(module, func.func_index, it.pc) != null) {
+			last_probe = it.pc;
+			masm.source_loc = it.pc;
+			emitProbe();
+		}
+	}
+	// Compiles a br_table with a guard, whose path takes the entries that branch to {depth}.
+	def emitGuardBrTable(labels: Range<u31>, depth: u31) {
+		def key_sv = state.peek();
+		var reg: Reg;
+		// load the key before the snapshot for the guard, because loading it may spill
+		if (!key_sv.isConst()) reg = ensureReg(key_sv, state.sp - 1);
+		def breakout = newGuardLabel();
+		def sv = pop();
+		if (sv.isConst()) {
+			var key = sv.const;
+			if (u32.view(key) >= labels.length) key = labels.length - 1; // default
+			if (labels[key] != depth) {
+				masm.emit_br(breakout);
+				setUnreachable();
+				return;
+			}
+		} else {
+			def pass = masm.newLabel(it.pc);
+			def targets = Array<MasmLabel>.new(labels.length);
+			// cases go to target (pass guard) or breakout
+			for (i < targets.length) 
+				targets[i] = if(labels[i] == depth, pass, breakout);
+			masm.emit_br_table_r(reg, targets);
+			masm.bindLabel(pass);
+		}
+		def target = state.getControl(depth);
+		state.emitTransfer(target, resolver);
+		setUnreachable(); // off path
+	}
+	// Returns the guard at the current pc on the path the current function is straightlined along.
+	def guardAt() -> PathGuard {
+		def guards = state.frame_stack.peek().guards;
+		if (guards == null) return PathGuard.None;
+		return guards[it.pc];
+	}
+	// Jumps to a new guard label if {fail} holds, and transfers to the branch target if the path takes the branch.
+	def emitGuardBrIf(depth: u31, taken: bool, fail: MasmBrCond, repush: BrRepush) {
+		def breakout = newGuardLabel();
+		emitBrIf(pop(), fail, breakout, null, true, repush);
+		if (taken) {
+			def target = state.getControl(depth);
+			state.emitTransfer(target, resolver);
+			setUnreachable(); // off path
+		}
 	}
 	def emitProbe() {
 		if (last_probe == 0) return;
@@ -505,6 +607,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			}
 			x: ExternalDebuggerBreakpointProbe => {
 				masm.emit_debugger_breakpoint();
+				return;
+			}
+			x: DeoptProbe => {
+				emitDeopt(pc);
 				return;
 			}
 			x: WhammProbe => if (SpcTuning.intrinsifyWhammProbe && WasmFunction.?(x.func)) {
@@ -705,7 +811,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		if (inline_decision) {
 			whamm_config = WhammInlineConfig(swap_membase, swap_instance, true);
 			masm.emit_mov_m_r(ValueKind.REF, frame.vfp_slot, regs.vfp);
-			emitInlinedCall(whamm_func_decl, probe);
+			emitInlinedCall(whamm_func_decl, -1, probe);
 			whamm_config = WhammInlineConfig(false, false, false);
 			// Restore mem0_base after probe
 			if (module.memories.length > 0) {
@@ -738,6 +844,17 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def visit_CRASH_COMPILER() {
 		System.error("WizengError", "encountered crash-compiler opcode");
 	}
+	def emitDeopt(pc: int) {
+		def inlined = inlineDepth();
+		state.emitSaveAll(resolver, SpillMode.SAVE_ONLY);
+		emitCommitVsp(regs.vsp);
+		emitPushStackRsp(regs.runtime_arg0);
+		masm.emit_mov_r_m(ValueKind.REF, regs.runtime_arg1, frame.wasm_func_slot);
+		masm.emit_mov_r_i(regs.runtime_arg2, pc);
+		masm.emit_mov_r_i(regs.runtime_arg3, inlined);
+		masm.emit_call_runtime_DEOPT();
+		masm.emit_intentional_crash(); // don't come back now
+	}
 	def visit_UNREACHABLE() {
 		emitTrap(TrapReason.UNREACHABLE);
 		setUnreachable();
@@ -763,6 +880,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		}
 	}
 	def visit_IF(btc: BlockTypeCode) {
+		match (guardAt()) {
+			Branch(taken) => return emitGuardIf(btc, taken);
+			_ => ;
+		}
 		var pr = btc.toAbstractBlockType(module);
 		var sv = pop();
 		var ctl_top = state.pushIf(pr.0, pr.1, masm.newLabel(it.pc), masm.newLabel(it.pc));
@@ -772,6 +893,10 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		var ctl_top = state.ctl_stack.peek();
 		emitProfilingEdge(it.pc, 0);
 		state.emitFallthru(resolver);
+		if (ctl_top.skip_else) { // for straightlined path on the true case of an if
+			setUnreachable(); // the false case is off path
+			return;
+		}
 		masm.emit_br(ctl_top.label);
 		masm.bindLabel(ctl_top.else_label);
 		def if_pc = ctl_top.else_label.create_pos;
@@ -828,6 +953,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			masm.bindLabel(ctl_top.label);
 			state.resetToMerge(ctl_top);
 			state.ctl_stack.pop();
+			if (ctl_top.merge_count == 0) setUnreachable();
 		} else if (ctl_top.opcode == Opcode.RETURN.code) {
 			state.emitFallthru(resolver);
 			masm.bindLabel(ctl_top.label);
@@ -838,6 +964,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			state.ctl_stack.pop();
 			return;
 		}
+		if (skip_to_end) return; // nothing reaches this end, so its probe and deopt are not emitted
 		emitProbe();
 	}
 	def visit_BR(depth: u31) {
@@ -848,21 +975,53 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		setUnreachable();
 	}
 	def visit_BR_IF(depth: u31) {
+		match (guardAt()) {
+			Branch(taken) => {
+				def fail = if(taken, MasmBrCond.I32_ZERO, MasmBrCond.I32_NONZERO);
+				emitGuardBrIf(depth, taken, fail, BrRepush.NONE);
+				return;
+			}
+			_ => ;
+		}
 		var target = state.getControl(depth);
 		var sv = pop();
 		emitBrIf(sv, MasmBrCond.I32_NONZERO, target.label, target, state.isTransferEmpty(target), BrRepush.NONE);
 	}
 	def visit_BR_ON_NULL(depth: u31) {
+		match (guardAt()) {
+			Branch(taken) => {
+				// the reference is dropped if null and kept if non-null
+				def fail = if(taken, MasmBrCond.REF_NONNULL, MasmBrCond.REF_NULL);
+				def repush = if(taken, BrRepush.NONE, BrRepush.NOT_TAKEN);
+				emitGuardBrIf(depth, taken, fail, repush);
+				return;
+			}
+			_ => ;
+		}
 		var target = state.getControl(depth);
 		var sv = pop();
 		emitBrIf(sv, MasmBrCond.REF_NULL, target.label, target, state.isTransferEmpty(target), BrRepush.NOT_TAKEN);
 	}
 	def visit_BR_ON_NON_NULL(depth: u31) {
+		match (guardAt()) {
+			Branch(taken) => {
+				// the reference is kept if non-null and dropped if null
+				def fail = if(taken, MasmBrCond.REF_NULL, MasmBrCond.REF_NONNULL);
+				def repush = if(taken, BrRepush.NOT_TAKEN, BrRepush.NONE);
+				emitGuardBrIf(depth, taken, fail, repush);
+				return;
+			}
+			_ => ;
+		}
 		var target = state.getControl(depth);
 		var sv = pop();
 		emitBrIf(sv, MasmBrCond.REF_NONNULL, target.label, target, state.isTransferEmpty(target), BrRepush.TAKEN);
 	}
 	def visit_BR_TABLE(depths: Range<u31>) {
+		match (guardAt()) {
+			Table(depth) => return emitGuardBrTable(depths, depth);
+			_ => ;
+		}
 		var sv = pop();
 		emitBrTable(sv, depths);
 		setUnreachable();
@@ -888,7 +1047,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 				Metrics.spc_static_inlined_calls.val++;
 				masm.emit_inc_metric(Metrics.spc_dynamic_inlined_calls);
 			}
-			emitInlinedCall(func, null);
+			emitInlinedCall(func, -1, null);
 			return;
 		}
 
@@ -907,7 +1066,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			emitCallToReg(func.sig, func_reg, vsp_reg, tmp, func.imp != null, tailCall);
 		});
 	}
-	def emitInlinedCall(callee_func: FuncDecl, whamm: WhammProbe) {
+	// Compiles {callee_func} inline, straightlined along path {path} (or not if -1).
+	def emitInlinedCall(callee_func: FuncDecl, path: int, whamm: WhammProbe) {
 		var sig = callee_func.sig;
 		var params_count = u32.view(sig.params.length);
 		var results_count = u32.view(sig.results.length);
@@ -934,6 +1094,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		// Create and push frame for inlined function
 		var callee_frame = SpcFrame.new(callee_func,
 			m, new_local_base_sp, new_ctl_base_sp, num_locals, 0, masm.newLabel(callee_func.cur_bytecode.length));
+		if (path >= 0) callee_frame.guards = Straightlining.run(callee_func, path);
 
 		pushSpcFrame(callee_frame);
 
@@ -2545,6 +2706,14 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		trap_labels.put((reason, label, frames));
 		return label;
 	}
+	def newGuardLabel() -> MasmLabel {
+		var label = masm.newLabel(it.pc);
+		var frames = snapshotFrames();
+		var sp = int.view(state.sp);
+		var vals = Arrays.range(state.state, 0, sp);
+		guard_labels.put((label, frames, vals));
+		return label;
+	}
 	def getSpcInlinedFrameIp() -> long;
 	def getInterpreterFrameIp() -> long;
 	// Emits the entry sequence for a function compiled in fast mode.
@@ -3435,6 +3604,8 @@ class SpcControl {
 	var catch_reset_state: Array<SpcVal>;
 	// true if a SPC handler stub has already been recorded for this block
 	var recorded_as_handler = false;
+	// for straightlining an `if`, if the path is on the true case, then skip emitting the else case
+	var skip_else = false;
 
 	def clearMerge() {
 		merge_count = 0;
@@ -3461,6 +3632,7 @@ class SpcFrame {
 	var num_locals: int;
 	var pc: int;
 	var ret_label: MasmLabel;
+	var guards: Array<PathGuard>; // guards for straightlining this function
 
 	new(func, module, local_base_sp, ctl_base_sp, num_locals, pc, ret_label) {}
 }

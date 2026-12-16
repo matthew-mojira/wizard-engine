@@ -1,0 +1,92 @@
+// Copyright 2026 Wizard authors. All rights reserved.
+// See LICENSE for details of Apache 2.0 license.
+
+// Implements a monitor that straightlines paths through a function and prints the results.
+def monitor_ = MonitorRegistry.add(
+	"straightline", "Straightlines paths through a function and prints the results.",
+	StraightlineMonitor.new());
+def funcOpt = monitor_.options.newIntOption("func", -1, "index of the function to straightline");
+def pathOpt = monitor_.options.newIntOption("path", -1, "number of the path to straightline, or -1 for every path");
+
+class StraightlineMonitor extends Monitor {
+	def var module: Module;
+	def var func: FuncDecl;
+
+	def onParse(m: Module, err: ErrorGen) {
+		module = m;
+		def index = funcOpt.val;
+		if (index < 0 || index >= m.functions.length) System.error("StraightlineMonitor", Strings.format1("func index %d out of range", index));
+		func = m.functions[index];
+		if (func.imp != null) System.error("StraightlineMonitor", Strings.format1("function #%d is imported", index));
+
+		def profile = PathProfile.new(func);
+		if (!profile.success) System.error("StraightlineMonitor", "path profile initialization failed");
+		func.path_profile = profile;
+
+		def path = pathOpt.val;
+		def numPaths = profile.numPaths;
+		if (path >= numPaths) System.error("StraightlineMonitor", Strings.format2("path %d out of range, the function has %d paths", path, numPaths));
+
+		if (path >= 0) {
+			Straightlining.run(func, path);
+		} else {
+			// straightline all paths
+			for (k < numPaths) Straightlining.run(func, k);
+		}
+	}
+	def onFinish(i: Instance, r: Result) {
+		out.beginColor(Color.FUNC).put1("func %q:", func.render(module.names, _)).endColors().ln();
+		printListing(-1);
+		for (j < func.path_guards.length) {
+			if (func.path_guards[j] == null) continue; // not straightlined
+			out.put1("  path %d:", j).ln();
+			printListing(j);
+		}
+	}
+	// Prints the code, marking the guards of {path} and graying out the code off it, or just the code if {path} is -1.
+	private def printListing(path: int) {
+		def guards = if(path >= 0, func.path_guards[path]);
+		def on_path = Array<bool>.new(func.orig_bytecode.length);
+		if (path >= 0) {
+			def edges = func.path_profile.getPathEdges(path);
+			for (e in edges[1 ...]) { // skips ENTRY -> first real block
+				def block = e.source;
+				for (pc = block.bind_pos; pc < block.end; pc++) on_path[pc] = true;
+			}
+		}
+		var off_path = false;
+		def p = CfgPrinter.new();
+		def entries = p.compute(module, func);
+		def bi = BytecodeIterator.new().reset(func);
+		for (e in entries) {
+			// the extra lines of a br_table have no pc and are off the path if the br_table is
+			if (e.pc >= 0) off_path = path >= 0 && !on_path[e.pc];
+			def guard = guards != null && e.pc >= 0 && !PathGuard.None.?(guards[e.pc]);
+			// control flow instructions, and unreachable and return, get their own colors
+			var control = false;
+			var leaves = false;
+			if (e.pc >= 0) {
+				bi.at(e.pc, -1);
+				match (bi.current()) {
+					BLOCK, LOOP, IF, ELSE, END, BR, BR_IF, BR_TABLE,
+						BR_ON_NULL, BR_ON_NON_NULL, BR_ON_CAST, BR_ON_CAST_FAIL => control = true;
+					UNREACHABLE, RETURN => leaves = true;
+					_ => ;
+				}
+			}
+			if (guard) out.beginColor(Color.MEDIUM);
+			else if (off_path) out.beginColor(Color.INACTIVE);
+			else if (control) out.beginColor(Color.SOURCE);
+			else if (leaves) out.beginColor(Color.HIGH);
+			out.puts("    ");
+			e.render(p.lmax, p.rmax, out);
+			if (guard) match (guards[e.pc]) {
+				Branch(taken) => out.puts(if(taken, "  taken", "  not taken"));
+				Table(depth) => out.put1("  depth=%d", depth);
+				None => ;
+			}
+			if (guard || off_path || control || leaves) out.endColors();
+			out.ln();
+		}
+	}
+}

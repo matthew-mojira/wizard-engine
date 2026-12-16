@@ -204,6 +204,10 @@ class FuncDecl(sig_index: int) extends Decl {
 		return i;
 	}
 
+	// straightlining
+	var path_guards: Array<Array<PathGuard>>;	// guards of each straightlined path, indexed by path number, then by pc
+	var path_target_code: Array<TargetCode>;	// compiled code of each straightlined path, indexed by path number
+
 	def render(names: NameSection, buf: StringBuilder) -> StringBuilder {
 		var name = if (names != null, names.getFuncName(func_index));
 		if (name != null) return buf.putsq(name);
