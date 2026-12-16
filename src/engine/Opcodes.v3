@@ -892,7 +892,8 @@ component Opcodes {
 				Opcode.THROW, Opcode.RETHROW, Opcode.THROW_REF,
 				Opcode.RETURN_CALL, Opcode.RETURN_CALL_INDIRECT, Opcode.CALL_REF, Opcode.RETURN_CALL_REF,
 				Opcode.CONT_NEW, Opcode.CONT_BIND, Opcode.SUSPEND, Opcode.RESUME,
-				Opcode.RESUME_THROW, Opcode.RESUME_THROW_REF, Opcode.SWITCH]) {
+				Opcode.RESUME_THROW, Opcode.RESUME_THROW_REF, Opcode.SWITCH,
+				Opcode.BR_ON_CAST, Opcode.BR_ON_CAST_FAIL]) {
 			attributes[op.tag] |= OpcodeAttribute.FAST_ILLEGAL;
 		}
 	}
