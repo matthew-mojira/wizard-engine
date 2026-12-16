@@ -1033,6 +1033,24 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		masm.emit_br(ret_label);
 		setUnreachable();
 	}
+	def visitFastCall(fast_index: int, func_index: u31) {
+		def callee = module.functions[func_index];
+		if (Trace.compiler || Trace.fast) {
+			def fast_call =Opcodes.indexToFastCall(fast_index);
+			def call_site_index = func.fast_call_sites.get(it.pc);
+			Trace.OUT.put3("Compiling %s at func #%d +%d", fast_call.name, func.func_index, it.pc);
+			Trace.OUT.put2(" to func %q (call site index %d)", callee.render(module.names, _), call_site_index).ln();
+		}
+		def path = hottestPath(callee);
+		if (path < 0) return visit_CALL(func_index);
+
+		if (Trace.compiler || Trace.fast) Trace.OUT.put2("Straightlining call to func #%d along path %d", func_index, path).ln();
+		Metrics.spc_static_calls.val++;
+		Metrics.spc_static_inlined_calls.val++;
+		masm.emit_inc_metric(Metrics.spc_dynamic_calls);
+		masm.emit_inc_metric(Metrics.spc_dynamic_inlined_calls);
+		emitInlinedCall(callee, path, null);
+	}
 	def visitCallDirect(op: Opcode, index: u31, tailCall: bool) {
 		if (op == Opcode.CALL) {
 			Metrics.spc_static_calls.val++;
@@ -3468,6 +3486,46 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		masm.emit_shlw_r_i(regs.scratch, masm.logScaleOf(ValueKind.I32)); // scratch <- (r + Inc(e)) << 2 (= * masm.scaleOf(I32))
 		masm.emit_addw_r_r(tmp, regs.scratch);                            // tmp <- &counts[r + Inc(e)]
 		masm.emit_binop_m_i(Opcode.I32_ADD, MasmAddr(tmp, masm.getOffsets().Array_contents), 1); // counts[r + Inc(e)] += 1
+	}
+
+	// Straightline heuristic to find the hottest path, or -1 if one does not meet the criteria.
+	def hottestPath(callee: FuncDecl) -> int {
+		def profile = callee.path_profile;
+		if (profile == null) {
+			if (Trace.compiler || Trace.fast) Trace.OUT.puts("fast function lacks a path profile!").ln();
+			return -1;
+		}
+
+		// find the path counts of this call site
+		def call_site_index = func.fast_call_sites[it.pc];
+		def counts = callee.counts[call_site_index];
+		if (Trace.compiler || Trace.fast) Trace.OUT.puts("path counts: ").putRange("%d", counts).ln();
+
+		// find hottest path (and total)
+		var total: int;
+		var hot_path: int;
+		for (i < profile.numPaths) {
+			total += counts[i];
+			if (counts[i] > counts[hot_path]) hot_path = i;
+		}
+
+		if (Trace.compiler || Trace.fast) {
+			Trace.OUT.put2("  hottest path: index %d => %d", hot_path, counts[hot_path]).ln();
+			Trace.OUT.put1("  total path count: %d", total).ln();
+		}
+
+		// straightline heuristic
+		if (total < FastHandlerTuning.minPathRuns) {
+		    if (Trace.compiler || Trace.fast) Trace.OUT.put1("  NO PATH: (under %d total path count)", FastHandlerTuning.minPathRuns).ln();
+			return -1;
+		}
+		if (100L * counts[hot_path] < total * FastHandlerTuning.minPathShare) {
+		    if (Trace.compiler || Trace.fast) Trace.OUT.put1("  NO PATH: (under %d%% hotness share)", FastHandlerTuning.minPathShare).ln();
+			return -1;
+		}
+
+		if (Trace.compiler || Trace.fast) Trace.OUT.puts("  PATH ACCEPTED").ln();
+		return hot_path;
 	}
 }
 // Different branch instructions have different repush
