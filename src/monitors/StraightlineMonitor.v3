@@ -17,7 +17,8 @@ class StraightlineMonitor extends Monitor {
 		def func = m.functions[index];
 		if (func.imp != null) System.error("StraightlineMonitor", Strings.format1("function #%d is imported", index));
 
-		def profile = PathProfile.new(func);
+		def profile = Metrics.path_profile_time_us.run(PathProfile.new, func);
+		Metrics.path_profile_funcs.val++;
 		if (!profile.success) System.error("StraightlineMonitor", "path profile initialization failed");
 		func.path_profile = profile;
 
