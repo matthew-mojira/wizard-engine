@@ -1,0 +1,185 @@
+// Copyright 2026 Wizard authors. All rights reserved.
+// See LICENSE for details of Apache 2.0 license.
+
+component FastFunctions {
+	// Prints a matrix of the number of FAST_CALL instructions in each function (columns, by func_id)
+	// to each fast handler (rows, by name) in {module}, with the static and dynamic counts and the path coverage
+	// of each fast handler.
+	def putFastCallMatrix(out: TraceBuilder, module: Module) {
+		def fast_funcs = module.fast_funcs;
+		var max_id = -1;
+		for (i < fast_funcs.length) {
+			def func = fast_funcs[i];
+			for (s < func.callers.length) {
+				def id = func.callers[s].0.func_index;
+				if (id > max_id) max_id = id;
+			}
+		}
+		// column of each caller func_id, or -1 if it has no FAST_CALL
+		def col_of = Array<int>.new(max_id + 1);
+		for (id < col_of.length) col_of[id] = -1;
+		for (i < fast_funcs.length) {
+			def func = fast_funcs[i];
+			for (s < func.callers.length) {
+				def id = func.callers[s].0.func_index;
+				col_of[id] = 0;
+			}
+		}
+		def ids = Vector<int>.new();
+		for (id < col_of.length) {
+			if (col_of[id] < 0) continue;
+			col_of[id] = ids.length;
+			ids.put(id);
+		}
+
+		// the static and dynamic counts and the path coverage of each fast handler come after its name,
+		// then one column per function
+		def static_col = 1;
+		def dynamic_col = 2;
+		def paths_col = 3;
+		def executed_col = 4;
+		def first = 5;
+		def cols = ids.length + first;
+		def names = Array<string>.new(cols);
+		def widths = Array<int>.new(cols);
+		names[0] = "fast handler";
+		for (j < ids.length) names[j + first] = Strings.format1("%d", ids[j]);
+		names[static_col] = "static";
+		names[dynamic_col] = "dynamic";
+		names[paths_col] = "paths";
+		names[executed_col] = "executed";
+		for (j < cols) widths[j] = names[j].length;
+
+		def handlers = Array<string>.new(fast_funcs.length);
+		def counts = Array<Array<int>>.new(fast_funcs.length);
+		def sums = Array<int>.new(ids.length);
+		// dynamic count of each fast handler, or -1 if it has no path profile
+		def dynamics = Array<long>.new(fast_funcs.length);
+		var static_sum = 0;
+		var dynamic_sum = 0L;
+		// number of paths and number of executed paths of each fast handler that has a path profile
+		def paths = Array<int>.new(fast_funcs.length);
+		def executed = Array<int>.new(fast_funcs.length);
+		var paths_sum = 0;
+		var executed_sum = 0;
+		var all_profiled = true;
+		def sb = StringBuilder.new();
+		for (i < fast_funcs.length) {
+			def func = fast_funcs[i];
+			sb.reset();
+			func.render(module.names, sb);
+			def name = sb.toString();
+			handlers[i] = name;
+			if (name.length > widths[0]) widths[0] = name.length;
+			def row = Array<int>.new(ids.length);
+			for (s < func.callers.length) {
+				def id = func.callers[s].0.func_index;
+				row[col_of[id]]++;
+			}
+			counts[i] = row;
+			for (j < ids.length) sums[j] += row[j];
+			static_sum += func.callers.length;
+			if (func.path_profile == null || func.path_profile.numPaths == 1) {
+				dynamics[i] = -1;
+				all_profiled = false;
+			} else {
+				def runs = fastRuns(func);
+				dynamics[i] = runs;
+				dynamic_sum += runs;
+				sb.reset().putd(runs);
+				if (sb.length > widths[dynamic_col]) widths[dynamic_col] = sb.length;
+				paths[i] = func.path_profile.numPaths;
+				executed[i] = pathsExecuted(func);
+				paths_sum += paths[i];
+				executed_sum += executed[i];
+			}
+		}
+		for (j < ids.length) {
+			sb.reset().putd(sums[j]);
+			if (sb.length > widths[j + first]) widths[j + first] = sb.length;
+		}
+		sb.reset().putd(static_sum);
+		if (sb.length > widths[static_col]) widths[static_col] = sb.length;
+		sb.reset().putd(dynamic_sum);
+		if (sb.length > widths[dynamic_col]) widths[dynamic_col] = sb.length;
+		sb.reset().putd(paths_sum);
+		if (sb.length > widths[paths_col]) widths[paths_col] = sb.length;
+		sb.reset().putd(executed_sum);
+		if (sb.length > widths[executed_col]) widths[executed_col] = sb.length;
+
+		def table = TraceTable.new(names);
+		def C = table.cells;
+		C[0].set(byte.!(widths[0]), Justification.LEFT, Color.NONE);
+		C[static_col].set(byte.!(widths[static_col]), Justification.RIGHT, Color.COUNT);
+		C[dynamic_col].set(byte.!(widths[dynamic_col]), Justification.RIGHT, Color.COUNT);
+		C[paths_col].set(byte.!(widths[paths_col]), Justification.RIGHT, Color.COVERED);
+		C[executed_col].set(byte.!(widths[executed_col]), Justification.RIGHT, Color.COVERED);
+		for (j < ids.length) C[j + first].set(byte.!(widths[j + first]), Justification.RIGHT, Color.NONE);
+		out.puts("fast calls per function:").ln();
+		table.putTableHeader(out);
+		for (i < fast_funcs.length) {
+			C[0].puts(handlers[i]);
+			C[static_col].putd(fast_funcs[i].callers.length);
+			if (dynamics[i] < 0) {
+				C[dynamic_col].puts("-");
+				C[paths_col].puts("-");
+				C[executed_col].puts("-");
+			} else {
+				C[dynamic_col].putd(dynamics[i]);
+				C[paths_col].putd(paths[i]);
+				C[executed_col].putd(executed[i]);
+			}
+			def row = counts[i];
+			for (j < ids.length) putCount(C[j + first], row[j]);
+			table.putTableRow(out);
+		}
+		C[0].puts("sum");
+		C[static_col].putd(static_sum);
+		if (all_profiled) {
+			C[dynamic_col].putd(dynamic_sum);
+			C[paths_col].putd(paths_sum);
+			C[executed_col].putd(executed_sum);
+		} else {
+			C[dynamic_col].puts("-");
+			C[paths_col].puts("-");
+			C[executed_col].puts("-");
+		}
+		for (j < ids.length) putCount(C[j + first], sums[j]);
+		table.putTableRow(out);
+	}
+}
+
+// Puts {count} into {cell}, grayed out if it is zero.
+def putCount(cell: TableCell, count: int) {
+	cell.color = if(count == 0, Color.INACTIVE, Color.DEFAULT);
+	cell.putd(count);
+}
+// Returns the number of runs of {func} entered by FAST_CALL, from its path counts at every call site.
+// Only paths that start at the function entry are counted, so each run counts once.
+def fastRuns(func: FuncDecl) -> long {
+	def entry = func.path_profile.entry;
+	var runs = 0L;
+	for (i < entry.outgoing.length) {
+		def e = entry.outgoing[i];
+		if (e.isDummy) continue;
+		def end = e.val + e.target.numPaths;
+		for (s < func.counts.length) {
+			def row = func.counts[s];
+			for (k = e.val; k < end; k++) runs += row[k];
+		}
+	}
+	return runs;
+}
+// Returns the number of paths of {func} executed at least once, from its path counts at every call site.
+def pathsExecuted(func: FuncDecl) -> int {
+	var executed = 0;
+	for (k < func.path_profile.numPaths) {
+		var total = 0L;
+		for (s < func.counts.length) {
+			def row = func.counts[s];
+			total += row[k];
+		}
+		if (total > 0) executed++;
+	}
+	return executed;
+}
