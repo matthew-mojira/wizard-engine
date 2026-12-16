@@ -480,6 +480,8 @@ class X86_64DynamicStrategy extends X86_64SpcStrategy {
 	def onModuleFinish(module: Module, size: u32, err: ErrorGen) {
 		installStubForModule(module, X86_64Spc.setTierUpFor);
 		// TODO implement tier-up for fast functions
+		// defer compilation for fast functions until after monitors have been installed
+		if (!hasMonitors && FastHandlerTuning.useFastFunctions) compileModuleFastFunctions(module, err);
 		disableLazyNameDecodingDuringGC(module);
 		if (Debug.runtime) {
 			for (i < module.functions.length) {
@@ -491,12 +493,21 @@ class X86_64DynamicStrategy extends X86_64SpcStrategy {
 			}
 		}
 	}
+	// Called after monitors have processed a module.
+	def onMonitorsFinish(module: Module, err: ErrorGen) {
+		if (FastHandlerTuning.useFastFunctions) compileModuleFastFunctions(module, err);
+	}
 	// Called before a test function is run.
 	def onTestRun(wf: WasmFunction, err: ErrorGen) {
-		installStubForModule(wf.instance.module, X86_64Spc.setTierUpFor);
+		var module = wf.instance.module;
+		installStubForModule(module, X86_64Spc.setTierUpFor);
+		if (FastHandlerTuning.useFastFunctions && module.fast_target_module.spc_code == null) {
+			compileModuleFastFunctions(module, err);
+		}
 	}
 	def onNewFunction(wf: WasmFunction, err: ErrorGen) {
 		X86_64Spc.setTierUpFor(wf.instance.module, wf.decl);
+		if (FastHandlerTuning.useFastFunctions) wf.decl.tierup_trigger = FastHandlerTuning.newFuncTierUpThreshold;
 	}
 	// New probes invalidate compiled code.
 	def onFuncProbeInsert1(module: Module, func: FuncDecl, offset: int, p: Probe) {
