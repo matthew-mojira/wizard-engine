@@ -52,6 +52,11 @@ component Metrics {
 	def fast_calls_replaced	= m("fast:calls_replaced", "calls", "Number of call instructions rewritten to any FAST_CALL instruction");
 	def fast_calls_replaced_n = m("fast:calls_replaced_n", "calls", "Number of call instructions rewritten to FAST_CALL_N");
 
+	// Metrics from straightlining in the SPC.
+	def spc_static_guards       = m("spc:static_guards", "guards", "Number of guards emitted by single-pass compiler");
+	def spc_dynamic_guards      = m("spc:dynamic_guards", "guards", "Number of guards executed at runtime");
+	def spc_dynamic_guard_fails = m("spc:dynamic_guard_fails", "guards", "Number of guards that failed at runtime");
+
 	// Metrics from executing wasm code.
 	def start_time_us	= t("start:time_us", "Time taken to execute wasm module start function(s).");
 	def main_time_us	= t("main:time_us", "Time taken to execute wasm module main function(s).");

@@ -292,6 +292,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			var vals = e.2;
 
 			masm.bindLabel(e.0);
+			masm.emit_inc_metric(Metrics.spc_dynamic_guard_fails);
 			// the registers and slots hold the values from just before the guard
 			unrefRegs();
 			state.resetTo(u32.view(vals.length), vals);
@@ -2730,6 +2731,8 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		var sp = int.view(state.sp);
 		var vals = Arrays.range(state.state, 0, sp);
 		guard_labels.put((label, frames, vals));
+		Metrics.spc_static_guards.val++;
+		masm.emit_inc_metric(Metrics.spc_dynamic_guards);
 		return label;
 	}
 	def getSpcInlinedFrameIp() -> long;
