@@ -262,6 +262,7 @@ component Runtime {
 		}
 		// Create a new function instance wrapping the inner instance.
 		var wf = WasmFunction.new(instance, func);
+		Metrics.new_func_count.val++;
 		Execute.tiering.onNewFunction(wf, err); // inform tiering a new function is validated and finished
 		stack.push(Value.Ref(wf));  // return funcref result
 		return null;

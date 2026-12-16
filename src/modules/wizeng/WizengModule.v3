@@ -145,6 +145,7 @@ class WizengModule extends HostModule("wizeng") {
 			}
 		}
 		var wf = WasmFunction.new(instance, func);
+		Metrics.new_func_count.val++;
 		Execute.tiering.onNewFunction(wf, err);
 		return HostResult.Value1(Value.Ref(wf));
 	}

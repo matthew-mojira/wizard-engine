@@ -362,6 +362,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			Metrics.spc_code_bytes.val += (masm.curCodeBytes() - before_code_bytes);
 			Metrics.spc_data_bytes.val += (masm.curDataBytes() - before_data_bytes);
 			Metrics.spc_functions.val++;
+			if (func.func_index >= module.functions.length) Metrics.new_func_compiled.val++;
 			if (fast) {
 				Metrics.fast_in_bytes.val += u32.view(func.orig_bytecode.length);
 				Metrics.fast_code_bytes.val += (masm.curCodeBytes() - before_code_bytes);
@@ -1037,7 +1038,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	def visitFastCall(fast_index: int, func_index: u31) {
 		def callee = module.functions[func_index];
 		if (Trace.compiler || Trace.fast) {
-			def fast_call =Opcodes.indexToFastCall(fast_index);
+			def fast_call = Opcodes.indexToFastCall(fast_index);
 			def call_site_index = func.fast_call_sites.get(it.pc);
 			Trace.OUT.put3("Compiling %s at func #%d +%d", fast_call.name, func.func_index, it.pc);
 			Trace.OUT.put2(" to func %q (call site index %d)", callee.render(module.names, _), call_site_index).ln();

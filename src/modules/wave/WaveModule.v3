@@ -128,6 +128,7 @@ class WaveInstance {
 		}
 
 		var wf = WasmFunction.new(instance, func);
+		Metrics.new_func_count.val++;
 		Execute.tiering.onNewFunction(wf, err);
 
 		def idx = table.grow(1, Value.Ref(wf)); // rejected table.grow returns -1 which is already used to indicate error

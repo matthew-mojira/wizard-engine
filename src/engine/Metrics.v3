@@ -52,6 +52,10 @@ component Metrics {
 	def fast_calls_replaced	= m("fast:calls_replaced", "calls", "Number of call instructions rewritten to any FAST_CALL instruction");
 	def fast_calls_replaced_n = m("fast:calls_replaced_n", "calls", "Number of call instructions rewritten to FAST_CALL_N");
 
+	// Methods from JIT interface.
+	def new_func_count	= m("jit:new_func_count", "functions", "Number of functions added at runtime");
+	def new_func_compiled	= m("jit:new_func_compiled", "functions", "Number of functions dynamic added compiled");
+
 	// Metrics from straightlining in the SPC.
 	def spc_static_guards       = m("spc:static_guards", "guards", "Number of guards emitted by single-pass compiler");
 	def spc_dynamic_guards      = m("spc:dynamic_guards", "guards", "Number of guards executed at runtime");
