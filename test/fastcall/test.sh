@@ -8,7 +8,7 @@ while [ -h "$SOURCE" ]; do
 done
 HERE="$( cd -P "$( dirname "$SOURCE" )" >/dev/null 2>&1 && pwd )"
 
-TEST_MODE=${TEST_MODE:-int}
+TEST_MODE=${TEST_MODE:-dyn}
 
 . $HERE/../common.sh fastcall
 

@@ -313,23 +313,10 @@ class X86_64InterpreterOnlyStrategy extends X86_64ExecutionStrategy {
 	def call(func: Function, args: Range<Value>) -> Result {
 		return NativeStackManager.runOnFreshStack(func, args);
 	}
-	// Called after a module is parsed.
+
 	def onModuleFinish(module: Module, size: u32, err: ErrorGen) {
-		// defer compilation for fast functions until after monitors have been installed
-		if (!hasMonitors && FastHandlerTuning.useFastFunctions) compileModuleFastFunctions(module, err);
 		disableLazyNameDecodingDuringGC(module);
 	}
-	// Called after monitors have processed a module.
-	def onMonitorsFinish(module: Module, err: ErrorGen) {
-		if (FastHandlerTuning.useFastFunctions) compileModuleFastFunctions(module, err);
-	}
-	// Called before a test function is run.
-	def onTestRun(wf: WasmFunction, err: ErrorGen) {
-		var module = wf.instance.module;
-		if (FastHandlerTuning.useFastFunctions && module.fast_target_module.spc_code == null) 
-			compileModuleFastFunctions(module, err);
-	}
-
 	def onFuncValidationFinish(module: Module, func: FuncDecl, err: ErrorGen) {
 		if (err != null && !err.ok()) return;
 		Target.setUnconditionalInterpreterEntryIfMultiTier(func);
@@ -408,16 +395,12 @@ class X86_64SpcAotStrategy(interpreter_fallback: bool) extends X86_64SpcStrategy
 	// Called after a module is parsed.
 	def onModuleFinish(module: Module, size: u32, err: ErrorGen) {
 		// defer compilation for AOT mode until after monitors have been installed
-		if (!hasMonitors) {
-			compileEntireModule(module, size, interpreter_fallback, err, 1024);
-			if (FastHandlerTuning.useFastFunctions) compileModuleFastFunctions(module, err);
-		}
+		if (!hasMonitors) compileEntireModule(module, size, interpreter_fallback, err, 1024);
 		disableLazyNameDecodingDuringGC(module);
 	}
 	// Called after monitors have processed a module.
 	def onMonitorsFinish(module: Module, err: ErrorGen) {
 		compileEntireModule(module, 0, interpreter_fallback, err, 1024);
-		if (FastHandlerTuning.useFastFunctions) compileModuleFastFunctions(module, err);
 	}
 	// Called before a test function is run.
 	def onTestRun(wf: WasmFunction, err: ErrorGen) {
@@ -425,7 +408,6 @@ class X86_64SpcAotStrategy(interpreter_fallback: bool) extends X86_64SpcStrategy
 		if (module.target_module.spc_code == null ||
 			wf.decl.target_code.spc_entry == Pointer.NULL) {
 			compileEntireModule(module, 0, interpreter_fallback, err, PAGE_SIZE); // XXX: compile individual functions in test
-			if (FastHandlerTuning.useFastFunctions) compileModuleFastFunctions(module, err);
 		}
 	}
 	def onNewFunction(wf: WasmFunction, err: ErrorGen) {
