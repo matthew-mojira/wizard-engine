@@ -101,6 +101,18 @@ component X86_64Runtime {
 		var sfp = stack.rsp + Pointer.SIZE;
 		var handle = NativeFrameHandles.from(sfp);
 		def bi = BytecodeIterator.new();
+		if (Trace.fast) {
+			def op = bi.reset(func.decl).at(pc, -1).current();
+			Trace.OUT.put3("deopt at func #%d +%d: %s", func.decl.func_index, pc, op.name);
+			match (op) {
+				IF, BR_IF, BR_TABLE, BR_ON_NULL, BR_ON_NON_NULL => {
+					def val = stack.readValue(handle.vsp(), -1);
+					Trace.OUT.put1(" with operand %q", Values.render(val, _));
+				}
+				_ => ;
+			}
+			Trace.OUT.ln();
+		}
 		if (pc == 0) { // entry probe case
 			bi.reset(func.decl).current();
 			handle.deoptTo(func.decl, bi.pc);
@@ -115,6 +127,7 @@ component X86_64Runtime {
 			handle = NativeFrameHandles.from(sfp);
 			def decl = handle.wasm_func().decl;
 			def call_pc = handle.curpc();
+			if (Trace.fast) Trace.OUT.put2("  inlined into func #%d +%d", decl.func_index, call_pc).ln();
 			bi.reset(decl).at(call_pc, -1).current();
 			handle.deoptTo(decl, bi.nextPc());
 			handle.set_curpc(call_pc);
