@@ -19,7 +19,7 @@ component FeatureDisable {
 	def stacktraces = false;	// required for debugging
 	def valueTags = false;		// required for proper GC
 	def multiTier = false;		// for multi-tier execution
-	def tierUpOsr = false;		// tier-up uses on-stack-replacement
+	def tierUpOsr = true;		// tier-up uses on-stack-replacement
 	def emptyProbes = false;	// true => all probes are empty
 	def emptyStacktraces = false;	// true => all stacktraces are empty
 	def legacyExceptions = false;	// for legacy phase 3 lexically-scoped exceptions
