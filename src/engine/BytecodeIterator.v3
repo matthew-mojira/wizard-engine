@@ -134,7 +134,7 @@ class BytecodeIterator {
 		if (fast_call) {
 			def fast_index = Opcodes.fastCallIndexOf(b);
 			def func_index = codeptr.read_uleb31();
-			v.visit_FAST_CALL(fast_index, func_index);
+			v.visitFastCall(fast_index, func_index);
 			return; // don't visit CALL afterward
 		}
 		// Perform dispatch to visitor for original opcode.

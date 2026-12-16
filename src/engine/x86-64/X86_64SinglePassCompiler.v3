@@ -1412,7 +1412,10 @@ class X86_64SpcModuleCode extends X86_64SpcCode {
 			var pc  = inlined[i].pc;
 
 			r_rsp += -8;
-			r_rsp.store<Pointer>(INLINED_FRAME_STUB.start + 1);  // XXX interpreter SPC entry in fast mode?
+			// in fast function, store spc->interpreter entry as return address for the calling int context
+			def retaddr = if(fast && i == count - 1, X86_64PreGenStubs.getSpcIntEntry(),
+					INLINED_FRAME_STUB.start + 1);
+			r_rsp.store<Pointer>(retaddr);
 
 			r_rsp += -NativeInterpreterFrame.size;  // move rsp?
 			var h = NativeFrameHandle.Spc(r_rsp);
