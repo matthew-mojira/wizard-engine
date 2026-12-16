@@ -12,7 +12,8 @@ class PathProfilingMonitor extends Monitor {
 		for (i < m.functions.length) {
 			def func: FuncDecl = m.functions[i];
 			if (func.imp != null) continue; // skip imported functions
-			def profile = PathProfile.new(func);
+			def profile = Metrics.path_profile_time_us.run(PathProfile.new, func);
+			Metrics.path_profile_funcs.val++;
 			if (profile.success) {
 				// define entry probe for the function to get index for the per-call site path counts
 				def entry = PathCountsProbe.new(m, func, profile);
