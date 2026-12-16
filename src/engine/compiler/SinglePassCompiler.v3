@@ -181,7 +181,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 
 		if (fast && FastHandlerTuning.profileFastFunctions) {
 			profiling_blocks = Array.new(func.orig_bytecode.length);
-			if (func.path_profile != null) {
+			if (func.path_profile != null && func.path_profile.numPaths > 1) {
 				func.path_profile.entry.dfs(fun (b: PathProfilingBlock) {
 					if (b.last_instr_pc >= 0 && b.instrumented()) profiling_blocks[b.last_instr_pc] = b;
 				}, null, null);
@@ -218,7 +218,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		it.dispatchLocalDecls(this);
 		pushFrameVars(func);
 		// initialize the state and tag of the path register frame variable
-		if (fast && FastHandlerTuning.profileFastFunctions && func.path_profile != null) {
+		if (fast && FastHandlerTuning.profileFastFunctions && func.path_profile != null && func.path_profile.numPaths > 1) {
 			path_reg_slot = local_base_sp + func.num_locals + u32.!(func.path_reg_var);
 			// THE PATH REGISTER IS ALWAYS STORED IN THE FRAME AND NEVER REGISTER ALLOCATED
 			if (masm.valuerep.tagged) masm.emit_mov_m_i(masm.tagAddr(path_reg_slot), ValueKind.I32.code);
@@ -3500,6 +3500,12 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		if (profile == null) {
 			if (Trace.compiler || Trace.fast) Trace.OUT.puts("fast function lacks a path profile!").ln();
 			return -1;
+		}
+
+		// a function with one path has no path counts and always takes that path
+		if (profile.numPaths == 1) {
+			if (Trace.compiler || Trace.fast) Trace.OUT.puts("  PATH ACCEPTED (only one path)").ln();
+			return 0;
 		}
 
 		// find the path counts of this call site

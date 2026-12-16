@@ -14,7 +14,7 @@ component PathInstrumentation {
 		for (i < module.fast_funcs.length) {
 			def func = module.fast_funcs[i];
 			def profile = func.path_profile;
-			if (profile == null) continue;
+			if (profile == null || profile.numPaths == 1) continue;
 			def totals = Array<int>.new(profile.numPaths + profile.selfLoops.length);
 			for (s < func.counts.length) {
 				def row = func.counts[s];
