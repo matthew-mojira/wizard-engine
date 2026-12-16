@@ -80,6 +80,7 @@ component FastHandlerTuning {
 	def profileFastFunctions = true;	// perform path profiling of fast functions (only from FAST_CALL)
 	var maxFastInlineDepth = 0;		// max inlining nesting depth for fast functions
 	def fastCallMaxIndex = 128;		// limit for the func_id of functions that can be reserved as fast functions
+	def newFuncTierUpThreshold = 100;
 }
 
 // Tuning settings for stack-switching (have no effect on correctness).
