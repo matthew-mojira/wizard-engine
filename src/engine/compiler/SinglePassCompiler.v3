@@ -834,7 +834,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			state.resetToMerge(ctl_top);
 			emitProfilingEdge(it.pc, 0);
 			emitProbe();
-			if (ctl_top.merge_count > 1) emitReturn(ctl_top);
+			emitReturn(ctl_top);
 			state.ctl_stack.pop();
 			return;
 		}
