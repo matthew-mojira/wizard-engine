@@ -3224,7 +3224,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 	}
 
 	//========================
-	// Fast function helpers
+	// Fast function helpers (for profiling)
 	//========================
 
 	// Get edge {index} out of the block at {pc}, or null if there is none.
@@ -3288,7 +3288,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		emitLoadCallSiteIndex(regs.scratch);         // scratch <- call site index
 		masm.emit_mov_r_FuncDecl(tmp, func);         // tmp <- FuncDecl
 		masm.emit_v3_FuncDecl_counts_r_r(tmp, tmp);  // tmp <- FuncDecl.counts
-		masm.emit_v3_Array_elem_r_rr(ValueKind.REF, tmp, tmp, regs.scratch);  // tmp <- FuncDecl.counts[index]
+		masm.emit_v3_Array_elem_r_rr(ValueKind.REF, tmp, tmp, regs.scratch);  // tmp <- FuncDecl.counts[scratch]
 	}
 	// Emit FuncDecl.counts[call site index][r + offset]++.
 	def emitIncPathCountAtReg(tmp: Reg, offset: int) {
@@ -3296,7 +3296,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		masm.emit_mov_r_s(ValueKind.I32, regs.scratch, path_reg_slot);    // scratch <- r
 		masm.emit_binop_r_i(Opcode.I32_ADD, regs.scratch, offset);        // scratch <- r + Inc(e)
 		// could optimize away next two instructions?
-		masm.emit_shlw_r_i(regs.scratch, masm.logScaleOf(ValueKind.I32)); // scratch <- (r + Inc(e)) << 2
+		masm.emit_shlw_r_i(regs.scratch, masm.logScaleOf(ValueKind.I32)); // scratch <- (r + Inc(e)) << 2 (= * masm.scaleOf(I32))
 		masm.emit_addw_r_r(tmp, regs.scratch);                            // tmp <- &counts[r + Inc(e)]
 		masm.emit_binop_m_i(Opcode.I32_ADD, MasmAddr(tmp, masm.getOffsets().Array_contents), 1); // counts[r + Inc(e)] += 1
 	}
