@@ -148,7 +148,13 @@ class BytecodeIterator {
 			// because the opcode determines the sidetable entry size.
 			codeptr.at(pc);
 			var opcode = current(), immptr = imm.reset(codeptr.data, imm_pos, codeptr.pos);
-			stp += Sidetables.computeEntrySize(opcode, immptr);
+			if (FastHandlerTuning.profileFastFunctions && Opcodes.attributes[func.orig_bytecode[pc]].FAST_CALL) {
+				// skip sidetable entry for FAST_CALL only
+				stp += Sidetable_FastCall.size;
+			} else {
+				// default sidetable entry size for the instruction
+				stp += Sidetables.computeEntrySize(opcode, immptr);
+			}
 		} else {
 			// Sidetable pointer not being tracked; instruction may already have been decoded.
 			if (codeptr.pos == pc) current(); // not decoded yet; decode next instruction
