@@ -1039,7 +1039,7 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 		def callee = module.functions[func_index];
 		if (Trace.compiler || Trace.fast) {
 			def fast_call = Opcodes.indexToFastCall(fast_index);
-			def call_site_index = func.fast_call_sites.get(it.pc);
+			def call_site_index = func.fast_call_sites[it.pc];
 			Trace.OUT.put3("Compiling %s at func #%d +%d", fast_call.name, func.func_index, it.pc);
 			Trace.OUT.put2(" to func %q (call site index %d)", callee.render(module.names, _), call_site_index).ln();
 		}

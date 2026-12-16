@@ -32,17 +32,20 @@ component FastFunctions {
 			ids.put(id);
 		}
 
-		// the static and dynamic counts and the path coverage of each fast handler come after its name,
+		// the static and dynamic counts and the path coverage of each fast handler come after its func_id and name,
 		// then one column per function
-		def static_col = 1;
-		def dynamic_col = 2;
-		def paths_col = 3;
-		def executed_col = 4;
-		def first = 5;
+		def id_col = 0;
+		def name_col = 1;
+		def static_col = 2;
+		def dynamic_col = 3;
+		def paths_col = 4;
+		def executed_col = 5;
+		def first = 6;
 		def cols = ids.length + first;
 		def names = Array<string>.new(cols);
 		def widths = Array<int>.new(cols);
-		names[0] = "fast handler";
+		names[id_col] = "func_id";
+		names[name_col] = "fast handler";
 		for (j < ids.length) names[j + first] = Strings.format1("%d", ids[j]);
 		names[static_col] = "static";
 		names[dynamic_col] = "dynamic";
@@ -70,7 +73,9 @@ component FastFunctions {
 			func.render(module.names, sb);
 			def name = sb.toString();
 			handlers[i] = name;
-			if (name.length > widths[0]) widths[0] = name.length;
+			if (name.length > widths[name_col]) widths[name_col] = name.length;
+			sb.reset().putd(func.func_index);
+			if (sb.length > widths[id_col]) widths[id_col] = sb.length;
 			def row = Array<int>.new(ids.length);
 			for (s < func.callers.length) {
 				def id = func.callers[s].0.func_index;
@@ -109,7 +114,8 @@ component FastFunctions {
 
 		def table = TraceTable.new(names);
 		def C = table.cells;
-		C[0].set(byte.!(widths[0]), Justification.LEFT, Color.NONE);
+		C[id_col].set(byte.!(widths[id_col]), Justification.RIGHT, Color.NONE);
+		C[name_col].set(byte.!(widths[name_col]), Justification.LEFT, Color.NONE);
 		C[static_col].set(byte.!(widths[static_col]), Justification.RIGHT, Color.COUNT);
 		C[dynamic_col].set(byte.!(widths[dynamic_col]), Justification.RIGHT, Color.COUNT);
 		C[paths_col].set(byte.!(widths[paths_col]), Justification.RIGHT, Color.COVERED);
@@ -118,7 +124,8 @@ component FastFunctions {
 		out.puts("fast calls per function:").ln();
 		table.putTableHeader(out);
 		for (i < fast_funcs.length) {
-			C[0].puts(handlers[i]);
+			C[id_col].putd(fast_funcs[i].func_index);
+			C[name_col].puts(handlers[i]);
 			C[static_col].putd(fast_funcs[i].callers.length);
 			if (dynamics[i] < 0) {
 				C[dynamic_col].puts("-");
@@ -133,7 +140,7 @@ component FastFunctions {
 			for (j < ids.length) putCount(C[j + first], row[j]);
 			table.putTableRow(out);
 		}
-		C[0].puts("sum");
+		C[name_col].puts("sum");
 		C[static_col].putd(static_sum);
 		if (all_profiled) {
 			C[dynamic_col].putd(dynamic_sum);

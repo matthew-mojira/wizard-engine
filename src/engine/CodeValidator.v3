@@ -467,7 +467,8 @@ class CodeValidator(extensions: Extension.set, limits: Limits, module: Module, e
 							if (FastHandlerTuning.profileFastFunctions) {
 								// register the call site index to the fast function and put in sidetable
 								caller_index = func.registerFastCaller(this.func, opcode_pos);
-								this.func.fast_call_sites.set(opcode_pos, caller_index);
+								if (this.func.fast_call_sites == null) this.func.fast_call_sites = Array.new(this.func.orig_bytecode.length);
+								this.func.fast_call_sites[opcode_pos] = caller_index;
 								ctlxfer.sidetable.put(caller_index).put(0).put(0).put(0);
 							}
 
