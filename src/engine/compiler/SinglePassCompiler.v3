@@ -1043,10 +1043,12 @@ class SinglePassCompiler(xenv: SpcExecEnv, masm: MacroAssembler, regAlloc: RegAl
 			Trace.OUT.put3("Compiling %s at func #%d +%d", fast_call.name, func.func_index, it.pc);
 			Trace.OUT.put2(" to func %q (call site index %d)", callee.render(module.names, _), call_site_index).ln();
 		}
+		Metrics.fast_calls_compiled.val++;
 		def path = hottestPath(callee);
 		if (path < 0) return visit_CALL(func_index);
 
 		if (Trace.compiler || Trace.fast) Trace.OUT.put2("Straightlining call to func #%d along path %d", func_index, path).ln();
+		Metrics.fast_calls_straightlined.val++;
 		Metrics.spc_static_calls.val++;
 		Metrics.spc_static_inlined_calls.val++;
 		masm.emit_inc_metric(Metrics.spc_dynamic_calls);

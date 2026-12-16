@@ -51,6 +51,8 @@ component Metrics {
 		"Ratio of fast function compile time per input bytecode byte");
 	def fast_calls_replaced	= m("fast:calls_replaced", "calls", "Number of call instructions rewritten to any FAST_CALL instruction");
 	def fast_calls_replaced_n = m("fast:calls_replaced_n", "calls", "Number of call instructions rewritten to FAST_CALL_N");
+	def fast_calls_compiled	= m("fast:calls_compiled", "instructions", "Number of FAST_CALL instructions compiled by single-pass compiler");
+	def fast_calls_straightlined	= m("fast:calls_straightlined", "instructions", "Number of FAST_CALL instructions straightlined by single-pass compiler");
 
 	// Methods from JIT interface.
 	def new_func_count	= m("jit:new_func_count", "functions", "Number of functions added at runtime");
