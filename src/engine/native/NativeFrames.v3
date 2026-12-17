@@ -169,7 +169,7 @@ type NativeFrameHandle #unboxed {
 	}
 	// Rewrite this frame as an interpreter frame that resumes at {pc}.
 	def deoptTo(func: FuncDecl, pc: int) {
-		def map = SidetableMap.new(func);
+		def map = func.getSidetableMap();
 		def stp = map[pc];
 		writeInterpreterState(func, pc, stp);
 		def accessor = accessor();
@@ -351,7 +351,7 @@ class NativeFrameAccessor(stack: NativeStack, var handle: NativeFrameHandle, dec
 	private def deoptToInterpreter() {
 		var wf = func(), func = wf.decl;
 		var pc = this.pc();
-		var map = SidetableMap.new(func); // TODO: cache in FuncDecl?
+		var map = func.getSidetableMap();
 		var stp = map[pc];
 		handle.writeInterpreterState(func, pc, stp);
 		handle.redirectToInterpreterAfterProbe();
