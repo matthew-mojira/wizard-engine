@@ -170,7 +170,7 @@ def fastRuns(func: FuncDecl) -> long {
 		def e = entry.outgoing[i];
 		if (e.isDummy) continue;
 		def end = e.val + e.target.numPaths;
-		for (s < func.counts.length) {
+		for (s < func.callers.length) {
 			def row = func.counts[s];
 			for (k = e.val; k < end; k++) runs += row[k];
 		}
@@ -182,7 +182,7 @@ def pathsExecuted(func: FuncDecl) -> int {
 	var executed = 0;
 	for (k < func.path_profile.numPaths) {
 		var total = 0L;
-		for (s < func.counts.length) {
+		for (s < func.callers.length) {
 			def row = func.counts[s];
 			total += row[k];
 		}
