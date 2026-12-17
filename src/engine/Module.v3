@@ -182,6 +182,9 @@ class FuncDecl(sig_index: int) extends Decl {
 	var tierup_trigger: int = int.max;
 	var handlers = FuncHandlerInfo.new();
 
+	// for deopt
+	var sidetable_map: SidetableMap;
+
 	def render(names: NameSection, buf: StringBuilder) -> StringBuilder {
 		var name = if (names != null, names.getFuncName(func_index));
 		if (name != null) return buf.putsq(name);
@@ -194,6 +197,12 @@ class FuncDecl(sig_index: int) extends Decl {
 		target_code = tc; // reset target code as well
 		sidetable = Sidetables.NO_SIDETABLE;
 		cbd_sidetable = null;
+		sidetable_map = null;
+	}
+	// Get the map from pc to sidetable position, building it on first use.
+	def getSidetableMap() -> SidetableMap {
+		if (sidetable_map == null) sidetable_map = SidetableMap.new(this);
+		return sidetable_map;
 	}
 	def activateProbingAt(pc: int, probe_byte: byte) {
 		if (pc == 0) return void(entry_probed = true); // special case for function entry
