@@ -221,7 +221,8 @@ class BinParser(extensions: Extension.set, limits: Limits, err: ErrorGen, filena
 
 		// for fast functions, also gather path profiling instrumentation for it
 		if (r == CodeValidatorResult.Ok && f.is_declared_fast && FastHandlerTuning.profileFastFunctions) {
-			def profile = PathProfile.new(f);
+			def profile = Metrics.path_profile_time_us.run(PathProfile.new, f);
+			Metrics.path_profile_funcs.val++;
 			if (profile.success && profile.numPaths == 1) {
 				f.path_profile = profile; // not instrumented
 				if (Trace.fast) Trace.OUT.put1("func #%d: not path profiled (1 path)", f.func_index).ln();
